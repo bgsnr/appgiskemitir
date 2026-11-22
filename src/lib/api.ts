@@ -1,0 +1,217 @@
+import * as SecureStore from 'expo-secure-store'
+
+export const API_BASE = (
+  process.env.EXPO_PUBLIC_API_BASE_URL || 'http://10.0.2.2:3000'
+).replace(/\/$/, '')
+
+export const MAPBOX_TOKEN = (process.env.EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN || '').trim()
+
+const REFRESH_TOKEN_KEY = 'kemitir_refresh_token'
+let inMemoryAccessToken: string | null = null
+
+export interface ApiEnvelope<T> {
+  success: boolean
+  data?: T
+  error?: { code: string; message: string }
+}
+
+export interface MapConfig {
+  camera: { center: [number, number]; zoom: number; pitch: number; bearing: number }
+  terrain: {
+    enabled: boolean
+    mode: 'external_dem' | 'pmtiles_dtm' | 'off'
+    type: 'raster-dem'
+    url: string | null
+    encoding: 'terrarium' | 'mapbox'
+    tileSize: number
+    exaggeration: number
+  }
+  orthophoto: { enabled: boolean; pmtilesUrl: string | null; opacity: number }
+  basemaps: {
+    id: string
+    name: string
+    styleUrl?: string
+    isDefault: boolean
+  }[]
+  overlayPresets: {
+    id: string
+    slug: string
+    name: string
+    layersConfig: { layerSlug: string; opacity: number; order: number }[]
+  }[]
+}
+
+export interface SpatialLayer {
+  id: string
+  slug: string
+  name: string
+  geometryType: 'Point' | 'LineString' | 'Polygon' | 'MultiPolygon' | 'Geometry' | 'Raster'
+  tileUrlTemplate: string | null
+  minZoom: number
+  maxZoom: number
+  defaultOpacity: number
+  styleConfig: Record<string, unknown>
+}
+
+export interface Observation {
+  id: string
+  category: string
+  severity: 'normal' | 'waspada' | 'siaga' | 'awas'
+  title: string
+  notes: string
+  observedAt: string
+  lng: number
+  lat: number
+}
+
+export interface DroughtSummary {
+  totalObservations: number
+  bySeverity: { normal: number; waspada: number; siaga: number; awas: number }
+  latestObservedAt: string | null
+  totalPublicLayers: number
+}
+
+export interface AuthUser {
+  id: string
+  email: string
+  name: string
+  role: 'anon' | 'petugas' | 'admin'
+}
+
+export function generateUuidV4(): string {
+  // UUID v4 ringan tanpa dependensi tambahan untuk clientId idempoten offline-first
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0
+    const v = c === 'x' ? r : (r & 0x3) | 0x8
+    return v.toString(16)
+  })
+}
+
+async function tryRefreshTokens(): Promise<boolean> {
+  const storedRefresh = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY)
+  if (!storedRefresh) return false
+
+  const res = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Client-Type': 'mobile' },
+    body: JSON.stringify({ refreshToken: storedRefresh }),
+  })
+  if (!res.ok) {
+    inMemoryAccessToken = null
+    await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY)
+    return false
+  }
+  const json = (await res.json()) as ApiEnvelope<{
+    accessToken?: string
+    refreshToken?: string
+  }>
+  if (!json.success || !json.data?.accessToken || !json.data?.refreshToken) {
+    return false
+  }
+  inMemoryAccessToken = json.data.accessToken
+  await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, json.data.refreshToken)
+  return true
+}
+
+async function apiRequest<T>(path: string, init: RequestInit = {}, allowRefresh = true): Promise<T> {
+  const headers: Record<string, string> = {
+    'X-Client-Type': 'mobile',
+    ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+  }
+  if (inMemoryAccessToken) {
+    headers.Authorization = `Bearer ${inMemoryAccessToken}`
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers })
+
+  if (res.status === 401 && allowRefresh && !path.startsWith('/api/v1/auth/')) {
+    const ok = await tryRefreshTokens()
+    if (ok) return apiRequest<T>(path, init, false)
+  }
+
+  const json = (await res.json()) as ApiEnvelope<T>
+  if (!res.ok || !json.success || json.data === undefined) {
+    throw new Error(json.error?.message || `HTTP ${res.status}`)
+  }
+  return json.data
+}
+
+export const mobileApi = {
+  getMapConfig: () => apiRequest<MapConfig>('/api/v1/map-config'),
+  getLayers: () => apiRequest<{ items: SpatialLayer[] }>('/api/v1/layers'),
+  getSummary: () => apiRequest<DroughtSummary>('/api/v1/summaries/drought'),
+  getObservations: () => apiRequest<{ items: Observation[] }>('/api/v1/observations?limit=50'),
+  getMe: async (): Promise<AuthUser | null> => {
+    if (!inMemoryAccessToken) {
+      const refreshed = await tryRefreshTokens()
+      if (!refreshed) return null
+    }
+    try {
+      const res = await apiRequest<{ user: AuthUser }>('/api/v1/auth/me')
+      return res.user
+    } catch {
+      return null
+    }
+  },
+  login: async (email: string, password: string): Promise<AuthUser> => {
+    const data = await apiRequest<{
+      user: AuthUser
+      accessToken: string
+      refreshToken: string
+    }>(
+      '/api/v1/auth/login',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email, password, clientType: 'mobile' }),
+      },
+      false
+    )
+    inMemoryAccessToken = data.accessToken
+    await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, data.refreshToken)
+    return data.user
+  },
+  logout: async (): Promise<void> => {
+    const storedRefresh = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY)
+    try {
+      await fetch(`${API_BASE}/api/v1/auth/logout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(storedRefresh ? { refreshToken: storedRefresh } : {}),
+      })
+    } finally {
+      inMemoryAccessToken = null
+      await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY)
+    }
+  },
+  syncObservation: (item: {
+    clientId: string
+    category: string
+    severity: 'normal' | 'waspada' | 'siaga' | 'awas'
+    title: string
+    notes: string
+    lng: number
+    lat: number
+    observedAt: string
+    properties?: Record<string, unknown>
+  }) =>
+    apiRequest<{ syncedCount: number }>('/api/v1/observations/sync', {
+      method: 'POST',
+      body: JSON.stringify({ items: [item] }),
+    }),
+}
+
+export function haversineMeters(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): number {
+  const R = 6371000
+  const toRad = (d: number) => (d * Math.PI) / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLon = toRad(lon2 - lon1)
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2
+  return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)))
+}
