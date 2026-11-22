@@ -39,3 +39,13 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+## Kontrak Proyek Kemitir Tangguh Bencana
+
+- **Backend API:** `${process.env.EXPO_PUBLIC_API_BASE_URL}/api/v1` (repo [`bekemitir`](https://github.com/bgsnr/bekemitir), spesifikasi di `../bekemitir/openapi.json`).
+- **Autentikasi Mobile (Bearer + Refresh Token):** Login dengan `clientType: 'mobile'`. Simpan `accessToken` di memori dan `refreshToken` di `expo-secure-store`. Kirim header `Authorization: Bearer <accessToken>`. Saat `401`, rotasi via `POST /api/v1/auth/refresh` dan segera timpa token lama.
+- **Peta Mapbox 3D (`react-native-webview` + Mapbox GL JS):** Menggunakan Public Token `EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN` (`pk.`) tanpa butuh Secret Downloads Token (`sk.`). Konfigurasi kamera, 3D Terrain Opsi A (`mapbox://mapbox.mapbox-terrain-dem-v1`), basemap, grup layer, dan preset overlay diambil dari `GET /api/v1/map-config` + `GET /api/v1/layers`. Layer vektor dimuat sebagai MVT (`/api/v1/tiles/:slug/{z}/{x}/{y}.mvt`).
+- **7 Menu Utama:** Beranda, Peta, Sumber Air, Laporkan Kondisi, Pemetaan Partisipatif, Informasi/Edukasi, Profil.
+- **Offline-First:** Gunakan `clientId` UUID v4 untuk sinkronisasi idempoten (`POST /api/v1/observations/sync`).
+- **Design System Bersama:** Gunakan token warna dari [src/design-tokens.json](src/design-tokens.json) (identik dengan `webgiskemitir` dan `bekemitir`).
+- **EAS Build:** Profil `development` & `preview` di `eas.json` langsung menghasilkan APK Android tanpa memerlukan secret token Mapbox (`sk.`).
