@@ -14,7 +14,7 @@
     "android": {
       "package": "id.kemitir.tangguh",
       "adaptiveIcon": {
-        "backgroundColor": "#E0F2FE",
+        "backgroundColor": "#DDEDDC",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -36,7 +36,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#0B6E99",
+          "backgroundColor": "#055D2F",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
@@ -54,7 +54,11 @@
           "photosPermission": "Kemitir Tangguh membutuhkan akses galeri untuk melampirkan foto laporan."
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-image",
+      "expo-status-bar",
+      "expo-web-browser",
+      "@rnmapbox/maps/app.plugin.js"
     ],
     "experiments": {
       "typedRoutes": true,

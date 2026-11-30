@@ -30,6 +30,8 @@ export default function ReportScreen() {
     null
   )
   const [photoUri, setPhotoUri] = useState<string | null>(null)
+  // Satu clientId per draf: kirim ulang setelah sinyal putus tidak membuat laporan ganda
+  const [clientId, setClientId] = useState(generateUuidV4)
   const [status, setStatus] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -41,12 +43,16 @@ export default function ReportScreen() {
       setError('Izin lokasi GPS ditolak.')
       return
     }
-    const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High })
-    setCoords({
-      lat: pos.coords.latitude,
-      lng: pos.coords.longitude,
-      accuracy: pos.coords.accuracy ? Math.round(pos.coords.accuracy) : null,
-    })
+    try {
+      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High })
+      setCoords({
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        accuracy: pos.coords.accuracy ? Math.round(pos.coords.accuracy) : null,
+      })
+    } catch {
+      setError('Lokasi tidak bisa diambil. Nyalakan GPS lalu coba lagi.')
+    }
   }
 
   const handlePickPhoto = async () => {
@@ -72,8 +78,9 @@ export default function ReportScreen() {
     }
     setBusy(true)
     try {
+      const photoKey = photoUri ? await mobileApi.uploadPhoto(photoUri) : undefined
       await mobileApi.syncObservation({
-        clientId: generateUuidV4(),
+        clientId,
         category,
         severity,
         title: title.trim(),
@@ -81,11 +88,13 @@ export default function ReportScreen() {
         lng: coords.lng,
         lat: coords.lat,
         observedAt: new Date().toISOString(),
-        properties: { gps_accuracy_m: coords.accuracy, has_local_photo: Boolean(photoUri) },
+        properties: { gps_accuracy_m: coords.accuracy },
+        photoKey,
       })
       setTitle('')
       setNotes('')
       setPhotoUri(null)
+      setClientId(generateUuidV4())
       setStatus('Laporan berhasil dikirim ke database desa.')
     } catch (err) {
       setError(

@@ -183,7 +183,7 @@ const styles = StyleSheet.create({
     padding: 14,
   },
   primaryActionTitle: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
-  primaryActionSub: { color: '#E0F2FE', fontSize: 12.5, marginTop: 3 },
+  primaryActionSub: { color: tokens.brand.primaryLight, fontSize: 12.5, marginTop: 3 },
   actionCard: {
     backgroundColor: tokens.brand.surface,
     borderWidth: 1,

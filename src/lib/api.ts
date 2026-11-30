@@ -22,11 +22,17 @@ export interface MapConfig {
     mode: 'external_dem' | 'pmtiles_dtm' | 'off'
     type: 'raster-dem'
     url: string | null
+    tileUrlTemplate?: string | null
     encoding: 'terrarium' | 'mapbox'
     tileSize: number
     exaggeration: number
   }
-  orthophoto: { enabled: boolean; pmtilesUrl: string | null; opacity: number }
+  orthophoto: {
+    enabled: boolean
+    pmtilesUrl: string | null
+    tileUrlTemplate?: string | null
+    opacity: number
+  }
   basemaps: {
     id: string
     name: string
@@ -45,10 +51,14 @@ export interface SpatialLayer {
   id: string
   slug: string
   name: string
+  groupCode?: string | null
+  layerType: 'vector_mvt' | 'raster_pmtiles'
   geometryType: 'Point' | 'LineString' | 'Polygon' | 'MultiPolygon' | 'Geometry' | 'Raster'
   tileUrlTemplate: string | null
+  rasterTileUrlTemplate?: string | null
   minZoom: number
   maxZoom: number
+  bbox?: [number, number, number, number]
   defaultOpacity: number
   styleConfig: Record<string, unknown>
 }
@@ -97,8 +107,11 @@ async function tryRefreshTokens(): Promise<boolean> {
     body: JSON.stringify({ refreshToken: storedRefresh }),
   })
   if (!res.ok) {
-    inMemoryAccessToken = null
-    await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY)
+    // Hanya 401 berarti sesi benar-benar tidak sah; 429/5xx/server mati jangan sampai me-logout petugas
+    if (res.status === 401) {
+      inMemoryAccessToken = null
+      await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY)
+    }
     return false
   }
   const json = (await res.json()) as ApiEnvelope<{
@@ -193,11 +206,35 @@ export const mobileApi = {
     lat: number
     observedAt: string
     properties?: Record<string, unknown>
+    photoKey?: string
   }) =>
     apiRequest<{ syncedCount: number }>('/api/v1/observations/sync', {
       method: 'POST',
       body: JSON.stringify({ items: [item] }),
     }),
+  /** Unggah foto (URI lokal dari kamera) lalu kembalikan storage key untuk `photoKey`. */
+  uploadPhoto: async (uri: string): Promise<string> => {
+    const blob = await (await fetch(uri)).blob()
+    const contentType = ['image/png', 'image/webp'].includes(blob.type) ? blob.type : 'image/jpeg'
+    const target = await apiRequest<{ key: string; uploadUrl: string }>(
+      '/api/v1/observations/photo-presign',
+      { method: 'POST', body: JSON.stringify({ contentType, sizeBytes: blob.size }) }
+    )
+
+    // Foto selalu diunggah ke backend (yang menyimpannya ke RustFS), bukan langsung ke storage
+    const res = await fetch(`${API_BASE}${target.uploadUrl}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': contentType,
+        ...(inMemoryAccessToken ? { Authorization: `Bearer ${inMemoryAccessToken}` } : {}),
+      },
+      body: blob,
+    })
+    if (!res.ok) {
+      throw new Error(`Gagal mengunggah foto (HTTP ${res.status})`)
+    }
+    return target.key
+  },
 }
 
 export function haversineMeters(

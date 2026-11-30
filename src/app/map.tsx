@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ComponentType, type Ref } from 'react'
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { WebView as RawWebView } from 'react-native-webview'
+import * as Location from 'expo-location'
+import Mapbox from '@rnmapbox/maps'
 import tokens from '../design-tokens.json'
 import {
   API_BASE,
@@ -11,208 +12,42 @@ import {
   type SpatialLayer,
 } from '../lib/api'
 
-interface WebViewHandle {
-  injectJavaScript: (script: string) => void
+const HAS_VALID_TOKEN = Boolean(
+  MAPBOX_TOKEN && MAPBOX_TOKEN.startsWith('pk.') && !MAPBOX_TOKEN.includes('ganti_dengan')
+)
+
+if (HAS_VALID_TOKEN) {
+  void Mapbox.setAccessToken(MAPBOX_TOKEN)
 }
 
-const MapWebView = RawWebView as unknown as ComponentType<{
-  ref?: Ref<WebViewHandle | null>
-  source: { html: string; baseUrl?: string }
-  style?: StyleProp<ViewStyle>
-  originWhitelist?: string[]
-  javaScriptEnabled?: boolean
-  domStorageEnabled?: boolean
-}>
-
-function buildMapHtml(params: {
-  token: string
-  apiBase: string
-  mapConfig: MapConfig
-  layers: SpatialLayer[]
-}): string {
-  const payload = JSON.stringify({
-    token: params.token,
-    apiBase: params.apiBase,
-    camera: params.mapConfig.camera,
-    terrain: params.mapConfig.terrain,
-    basemaps: params.mapConfig.basemaps,
-    layers: params.layers,
-    colors: {
-      brand: tokens.brand.primary,
-      drought: tokens.droughtSeverity,
-      hazard: tokens.hazardClass,
-    },
-  })
-
-  return `<!doctype html>
-<html lang="id">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-  <link href="https://api.mapbox.com/mapbox-gl-js/v3.12.0/mapbox-gl.css" rel="stylesheet" />
-  <script src="https://api.mapbox.com/mapbox-gl-js/v3.12.0/mapbox-gl.js"></script>
-  <style>
-    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; }
-  </style>
-</head>
-<body>
-  <div id="map"></div>
-  <script>
-    const CFG = ${payload};
-    mapboxgl.accessToken = CFG.token;
-    let is3D = Boolean(CFG.terrain.enabled);
-    let visibleMap = { observations: true };
-    for (const l of CFG.layers) visibleMap[l.slug] = true;
-
-    const defaultStyle = (CFG.basemaps.find(b => b.isDefault) || CFG.basemaps[0] || {}).styleUrl
-      || 'mapbox://styles/mapbox/satellite-streets-v12';
-
-    const map = new mapboxgl.Map({
-      container: 'map',
-      style: defaultStyle,
-      center: CFG.camera.center,
-      zoom: CFG.camera.zoom,
-      pitch: is3D ? CFG.camera.pitch : 0,
-      bearing: CFG.camera.bearing,
-      antialias: true
-    });
-
-    map.addControl(new mapboxgl.NavigationControl({ visualizePitch: true }), 'bottom-left');
-    map.addControl(new mapboxgl.GeolocateControl({ trackUserLocation: true }), 'bottom-left');
-
-    function syncLayers() {
-      if (is3D && CFG.terrain.enabled && CFG.terrain.url) {
-        if (!map.getSource('kemitir-dem')) {
-          map.addSource('kemitir-dem', {
-            type: 'raster-dem',
-            url: CFG.terrain.url,
-            tileSize: CFG.terrain.tileSize || 512,
-            maxzoom: 14
-          });
-        }
-        map.setTerrain({ source: 'kemitir-dem', exaggeration: CFG.terrain.exaggeration || 1.4 });
-      } else {
-        map.setTerrain(null);
-      }
-
-      for (const l of CFG.layers) {
-        if (!l.tileUrlTemplate) continue;
-        const srcId = 'src-' + l.slug;
-        if (!map.getSource(srcId)) {
-          map.addSource(srcId, {
-            type: 'vector',
-            tiles: [CFG.apiBase + l.tileUrlTemplate],
-            minzoom: l.minZoom || 0,
-            maxzoom: l.maxZoom || 18
-          });
-        }
-        const vis = visibleMap[l.slug] ? 'visible' : 'none';
-        const fillId = 'lyr-' + l.slug + '-fill';
-        const lineId = 'lyr-' + l.slug + '-line';
-        if (!map.getLayer(fillId)) {
-          map.addLayer({
-            id: fillId,
-            type: 'fill',
-            source: srcId,
-            'source-layer': l.slug,
-            layout: { visibility: vis },
-            paint: {
-              'fill-opacity': 0.45,
-              'fill-color': [
-                'match',
-                ['coalesce', ['get', 'status_kekeringan'], ['get', 'kelas'], ''],
-                'awas', CFG.colors.drought.awas,
-                'tinggi', CFG.colors.hazard.tinggi,
-                'siaga', CFG.colors.drought.siaga,
-                'sedang', CFG.colors.hazard.sedang,
-                'waspada', CFG.colors.drought.waspada,
-                'rendah', CFG.colors.hazard.rendah,
-                'normal', CFG.colors.drought.normal,
-                CFG.colors.brand
-              ]
-            }
-          });
-        } else {
-          map.setLayoutProperty(fillId, 'visibility', vis);
-        }
-        if (!map.getLayer(lineId)) {
-          map.addLayer({
-            id: lineId,
-            type: 'line',
-            source: srcId,
-            'source-layer': l.slug,
-            layout: { visibility: vis },
-            paint: { 'line-color': '#0F172A', 'line-width': 1.5 }
-          });
-        } else {
-          map.setLayoutProperty(lineId, 'visibility', vis);
-        }
-      }
-
-      if (!map.getSource('src-observations')) {
-        map.addSource('src-observations', {
-          type: 'vector',
-          tiles: [CFG.apiBase + '/api/v1/tiles/observations/{z}/{x}/{y}.mvt']
-        });
-      }
-      const obsVis = visibleMap.observations ? 'visible' : 'none';
-      if (!map.getLayer('lyr-observations-pt')) {
-        map.addLayer({
-          id: 'lyr-observations-pt',
-          type: 'circle',
-          source: 'src-observations',
-          'source-layer': 'observations',
-          layout: { visibility: obsVis },
-          paint: {
-            'circle-radius': 7,
-            'circle-stroke-color': '#FFFFFF',
-            'circle-stroke-width': 1.5,
-            'circle-color': [
-              'match', ['get', 'severity'],
-              'awas', CFG.colors.drought.awas,
-              'siaga', CFG.colors.drought.siaga,
-              'waspada', CFG.colors.drought.waspada,
-              'normal', CFG.colors.drought.normal,
-              CFG.colors.brand
-            ]
-          }
-        });
-      } else {
-        map.setLayoutProperty('lyr-observations-pt', 'visibility', obsVis);
-      }
-    }
-
-    map.on('style.load', syncLayers);
-
-    window.__kemitirCmd = function(cmd) {
-      if (cmd.type === 'toggle3d') {
-        is3D = cmd.value;
-        syncLayers();
-        map.easeTo({ pitch: is3D ? (CFG.camera.pitch || 45) : 0, duration: 400 });
-      } else if (cmd.type === 'basemap' && cmd.styleUrl) {
-        map.setStyle(cmd.styleUrl);
-      } else if (cmd.type === 'layers') {
-        visibleMap = cmd.visibleMap;
-        syncLayers();
-      }
-    };
-  </script>
-</body>
-</html>`
+interface InspectedFeature {
+  layerName: string
+  properties: Record<string, unknown>
 }
 
 export default function MapScreen() {
-  const webRef = useRef<WebViewHandle | null>(null)
+  const cameraRef = useRef<Mapbox.Camera>(null)
   const [mapConfig, setMapConfig] = useState<MapConfig | null>(null)
   const [layers, setLayers] = useState<SpatialLayer[]>([])
   const [visibleMap, setVisibleMap] = useState<Record<string, boolean>>({ observations: true })
   const [is3D, setIs3D] = useState(true)
   const [basemapIndex, setBasemapIndex] = useState(0)
   const [showPanel, setShowPanel] = useState(false)
+  const [hasLocationPerm, setHasLocationPerm] = useState(false)
+  const [selectedFeature, setSelectedFeature] = useState<InspectedFeature | null>(null)
 
   useEffect(() => {
+    let active = true
+
+    Location.getForegroundPermissionsAsync()
+      .then((perm) => {
+        if (active && perm.status === 'granted') setHasLocationPerm(true)
+      })
+      .catch(() => {})
+
     Promise.all([mobileApi.getMapConfig(), mobileApi.getLayers()])
       .then(([cfg, layerRes]) => {
+        if (!active) return
         setMapConfig(cfg)
         setLayers(layerRes.items)
         setIs3D(cfg.terrain.enabled)
@@ -221,6 +56,7 @@ export default function MapScreen() {
         setVisibleMap(nextVis)
       })
       .catch(() => {
+        if (!active) return
         setMapConfig({
           camera: { center: [110.281, -7.225], zoom: 14, pitch: 45, bearing: 0 },
           terrain: {
@@ -246,35 +82,30 @@ export default function MapScreen() {
               styleUrl: 'mapbox://styles/mapbox/outdoors-v12',
               isDefault: false,
             },
+            {
+              id: 'streets',
+              name: 'Jalan',
+              styleUrl: 'mapbox://styles/mapbox/streets-v12',
+              isDefault: false,
+            },
           ],
           overlayPresets: [],
         })
       })
+
+    return () => {
+      active = false
+    }
   }, [])
 
-  const hasValidToken = Boolean(
-    MAPBOX_TOKEN && MAPBOX_TOKEN.startsWith('pk.') && !MAPBOX_TOKEN.includes('ganti_dengan')
-  )
-
-  const html = useMemo(() => {
-    if (!mapConfig || !hasValidToken) return ''
-    return buildMapHtml({ token: MAPBOX_TOKEN, apiBase: API_BASE, mapConfig, layers })
-  }, [mapConfig, layers, hasValidToken])
-
-  const sendCmd = (cmd: Record<string, unknown>) => {
-    webRef.current?.injectJavaScript(
-      `window.__kemitirCmd && window.__kemitirCmd(${JSON.stringify(cmd)}); true;`
-    )
-  }
-
-  if (!hasValidToken) {
+  if (!HAS_VALID_TOKEN) {
     return (
       <SafeAreaView style={styles.emptyWrap}>
         <View style={styles.emptyCard}>
           <Text style={styles.emptyTitle}>Token Mapbox Belum Diisi</Text>
           <Text style={styles.emptyText}>
             Isi EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN di file .env dengan Public Token (pk.eyJ1...) dari
-            dashboard Mapbox Anda (tanpa perlu kartu kredit).
+            dashboard Mapbox Anda.
           </Text>
         </View>
       </SafeAreaView>
@@ -289,28 +120,234 @@ export default function MapScreen() {
     )
   }
 
-  const activeBasemap = mapConfig.basemaps[basemapIndex] ?? mapConfig.basemaps[0]
+const activeBasemap = mapConfig.basemaps[basemapIndex] ?? mapConfig.basemaps[0]
+  const activeStyleUrl =
+    activeBasemap?.styleUrl || 'mapbox://styles/mapbox/satellite-streets-v12'
+  const resolveTileUrl = (tpl: string) =>
+    tpl.startsWith('http://') || tpl.startsWith('https://') ? tpl : `${API_BASE}${tpl}`
+  const isLocalDtm =
+    mapConfig.terrain.mode === 'pmtiles_dtm' && Boolean(mapConfig.terrain.tileUrlTemplate)
+  const demUrl = isLocalDtm ? mapConfig.terrain.tileUrlTemplate : mapConfig.terrain.url
+  const isDemTemplate = Boolean(demUrl && demUrl.includes('{z}'))
+  const rasterLayers = layers.filter(
+    (l) => l.layerType === 'raster_pmtiles' && Boolean(l.rasterTileUrlTemplate)
+  )
+  const vectorLayers = layers.filter(
+    (l) => l.layerType !== 'raster_pmtiles' && Boolean(l.tileUrlTemplate)
+  )
+  const hasOrthoInLayers = rasterLayers.some((l) => l.slug.includes('orthofoto'))
+
+  const handleToggle3D = () => {
+    const next = !is3D
+    setIs3D(next)
+    cameraRef.current?.setCamera({
+      pitch: next ? mapConfig.camera.pitch || 45 : 0,
+      animationDuration: 400,
+      animationMode: 'easeTo',
+    })
+  }
+
+  const handleFeaturePress = (
+    layerName: string,
+    event: { features: GeoJSON.Feature[] }
+  ) => {
+    const first = event.features[0]
+    if (!first?.properties) return
+    setSelectedFeature({
+      layerName,
+      properties: first.properties as Record<string, unknown>,
+    })
+  }
 
   return (
     <View style={styles.container}>
-      <MapWebView
-        ref={webRef}
-        source={{ html, baseUrl: API_BASE }}
+      <Mapbox.MapView
         style={styles.map}
-        originWhitelist={['*']}
-        javaScriptEnabled
-        domStorageEnabled
-      />
+        styleURL={activeStyleUrl}
+        pitchEnabled
+        rotateEnabled
+        compassEnabled
+        scaleBarEnabled
+        scaleBarUnits="metric"
+        onPress={() => setSelectedFeature(null)}
+      >
+        <Mapbox.Camera
+          ref={cameraRef}
+          defaultSettings={{
+            centerCoordinate: mapConfig.camera.center,
+            zoomLevel: mapConfig.camera.zoom,
+            pitch: mapConfig.terrain.enabled ? mapConfig.camera.pitch : 0,
+            heading: mapConfig.camera.bearing,
+          }}
+        />
+
+        {hasLocationPerm && (
+          <Mapbox.LocationPuck
+            puckBearingEnabled
+            puckBearing="heading"
+            pulsing={{ isEnabled: true }}
+          />
+        )}
+
+        {is3D && mapConfig.terrain.enabled && demUrl && (
+          <Mapbox.RasterDemSource
+            id="kemitir-dem"
+            url={isDemTemplate ? undefined : demUrl}
+            tileUrlTemplates={isDemTemplate ? [resolveTileUrl(demUrl)] : undefined}
+            tileSize={isLocalDtm ? 256 : mapConfig.terrain.tileSize || 512}
+            maxZoomLevel={isLocalDtm ? 15 : 14}
+          >
+            <Mapbox.Terrain
+              sourceID="kemitir-dem"
+              style={{ exaggeration: mapConfig.terrain.exaggeration || 1.4 }}
+            />
+          </Mapbox.RasterDemSource>
+        )}
+
+        {/* Fallback citra satelit Esri jika akun Mapbox masih berstatus Usage-limited pada mapbox.satellite */}
+        {activeStyleUrl.includes('satellite') && (
+          <Mapbox.RasterSource
+            id="src-sat-fallback"
+            tileUrlTemplates={[
+              'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+            ]}
+            maxZoomLevel={18}
+            tileSize={256}
+          >
+            <Mapbox.RasterLayer id="lyr-sat-fallback" layerIndex={1} style={{ rasterOpacity: 1 }} />
+          </Mapbox.RasterSource>
+        )}
+
+        {/* Layer Raster Geodesi Opsi B (Orthofoto RGB, Hillshade) di bawah layer vektor */}
+        {!hasOrthoInLayers &&
+          mapConfig.orthophoto.enabled &&
+          mapConfig.orthophoto.tileUrlTemplate && (
+            <Mapbox.RasterSource
+              id="src-raster-orthophoto"
+              tileUrlTemplates={[resolveTileUrl(mapConfig.orthophoto.tileUrlTemplate)]}
+              minZoomLevel={12}
+              maxZoomLevel={18}
+              tileSize={256}
+            >
+              <Mapbox.RasterLayer
+                id="lyr-raster-orthophoto"
+                style={{ rasterOpacity: mapConfig.orthophoto.opacity ?? 1 }}
+              />
+            </Mapbox.RasterSource>
+          )}
+
+        {rasterLayers.map((l) => {
+          const visibility = visibleMap[l.slug] ? 'visible' : 'none'
+          return (
+            <Mapbox.RasterSource
+              key={l.slug}
+              id={`src-raster-${l.slug}`}
+              tileUrlTemplates={[resolveTileUrl(l.rasterTileUrlTemplate!)]}
+              minZoomLevel={l.minZoom || 12}
+              maxZoomLevel={l.maxZoom || 18}
+              tileSize={256}
+            >
+              <Mapbox.RasterLayer
+                id={`lyr-raster-${l.slug}`}
+                style={{
+                  visibility,
+                  rasterOpacity: l.defaultOpacity || 0.9,
+                }}
+              />
+            </Mapbox.RasterSource>
+          )
+        })}
+
+        {vectorLayers.map((l) => {
+          if (!l.tileUrlTemplate) return null
+          const visibility = visibleMap[l.slug] ? 'visible' : 'none'
+          return (
+            <Mapbox.VectorSource
+              key={l.slug}
+              id={`src-${l.slug}`}
+              tileUrlTemplates={[resolveTileUrl(l.tileUrlTemplate)]}
+              minZoomLevel={l.minZoom || 0}
+              maxZoomLevel={Math.min(l.maxZoom || 14, 15)}
+              onPress={(e) => handleFeaturePress(l.name, e)}
+            >
+              <Mapbox.FillLayer
+                id={`lyr-${l.slug}-fill`}
+                sourceLayerID={l.slug}
+                style={{
+                  visibility,
+                  fillOpacity: l.defaultOpacity || 0.45,
+                  fillColor: [
+                    'match',
+                    ['coalesce', ['get', 'status_kekeringan'], ['get', 'kelas'], ''],
+                    'awas',
+                    tokens.droughtSeverity.awas,
+                    'tinggi',
+                    tokens.hazardClass.tinggi,
+                    'siaga',
+                    tokens.droughtSeverity.siaga,
+                    'sedang',
+                    tokens.hazardClass.sedang,
+                    'waspada',
+                    tokens.droughtSeverity.waspada,
+                    'rendah',
+                    tokens.hazardClass.rendah,
+                    'normal',
+                    tokens.droughtSeverity.normal,
+                    tokens.brand.primary,
+                  ],
+                }}
+              />
+              <Mapbox.LineLayer
+                id={`lyr-${l.slug}-line`}
+                sourceLayerID={l.slug}
+                style={{
+                  visibility,
+                  lineColor: '#0F172A',
+                  lineWidth: 1.5,
+                }}
+              />
+            </Mapbox.VectorSource>
+          )
+        })}
+
+        <Mapbox.VectorSource
+          id="src-observations"
+          tileUrlTemplates={[`${API_BASE}/api/v1/tiles/observations/{z}/{x}/{y}.mvt`]}
+          minZoomLevel={0}
+          maxZoomLevel={14}
+          onPress={(e) => handleFeaturePress('Titik Observasi & Laporan', e)}
+        >
+          <Mapbox.CircleLayer
+            id="lyr-observations-pt"
+            sourceLayerID="observations"
+            style={{
+              visibility: visibleMap.observations ? 'visible' : 'none',
+              circleRadius: 7,
+              circleStrokeColor: '#FFFFFF',
+              circleStrokeWidth: 1.5,
+              circleColor: [
+                'match',
+                ['get', 'severity'],
+                'awas',
+                tokens.droughtSeverity.awas,
+                'siaga',
+                tokens.droughtSeverity.siaga,
+                'waspada',
+                tokens.droughtSeverity.waspada,
+                'normal',
+                tokens.droughtSeverity.normal,
+                tokens.brand.primary,
+              ],
+            }}
+          />
+        </Mapbox.VectorSource>
+      </Mapbox.MapView>
 
       <SafeAreaView pointerEvents="box-none" style={styles.overlayTop}>
         <View style={styles.toolbar}>
           <Pressable
             style={[styles.chip, is3D && styles.chipActive]}
-            onPress={() => {
-              const next = !is3D
-              setIs3D(next)
-              sendCmd({ type: 'toggle3d', value: next })
-            }}
+            onPress={handleToggle3D}
           >
             <Text style={[styles.chipText, is3D && styles.chipTextActive]}>
               {is3D ? '3D Aktif' : '2D'}
@@ -322,8 +359,6 @@ export default function MapScreen() {
             onPress={() => {
               const nextIdx = (basemapIndex + 1) % Math.max(1, mapConfig.basemaps.length)
               setBasemapIndex(nextIdx)
-              const nextBm = mapConfig.basemaps[nextIdx]
-              if (nextBm?.styleUrl) sendCmd({ type: 'basemap', styleUrl: nextBm.styleUrl })
             }}
           >
             <Text style={styles.chipText}>{activeBasemap?.name ?? 'Basemap'}</Text>
@@ -347,9 +382,7 @@ export default function MapScreen() {
                   key={l.slug}
                   style={styles.layerRow}
                   onPress={() => {
-                    const next = { ...visibleMap, [l.slug]: !on }
-                    setVisibleMap(next)
-                    sendCmd({ type: 'layers', visibleMap: next })
+                    setVisibleMap((prev) => ({ ...prev, [l.slug]: !on }))
                   }}
                 >
                   <View style={[styles.checkBox, on && styles.checkBoxOn]} />
@@ -360,6 +393,25 @@ export default function MapScreen() {
           </View>
         )}
       </SafeAreaView>
+
+      {selectedFeature && (
+        <View style={styles.inspectCard}>
+          <View style={styles.inspectHeader}>
+            <Text style={styles.inspectTitle}>{selectedFeature.layerName}</Text>
+            <Pressable onPress={() => setSelectedFeature(null)}>
+              <Text style={styles.inspectClose}>Tutup</Text>
+            </Pressable>
+          </View>
+          {Object.entries(selectedFeature.properties)
+            .slice(0, 6)
+            .map(([k, v]) => (
+              <Text key={k} style={styles.inspectLine} numberOfLines={2}>
+                <Text style={styles.inspectKey}>{k}: </Text>
+                {String(v ?? '-')}
+              </Text>
+            ))}
+        </View>
+      )}
     </View>
   )
 }
@@ -400,6 +452,28 @@ const styles = StyleSheet.create({
   },
   checkBoxOn: { backgroundColor: tokens.brand.primary, borderColor: tokens.brand.primary },
   layerName: { fontSize: 13, color: tokens.brand.textPrimary, flex: 1 },
+  inspectCard: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 16,
+    backgroundColor: 'rgba(255,255,255,0.96)',
+    borderWidth: 1,
+    borderColor: tokens.brand.border,
+    borderRadius: 8,
+    padding: 12,
+    gap: 4,
+  },
+  inspectHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  inspectTitle: { fontSize: 13, fontWeight: '700', color: tokens.brand.textPrimary },
+  inspectClose: { fontSize: 12, fontWeight: '600', color: tokens.brand.primary },
+  inspectLine: { fontSize: 12, color: tokens.brand.textSecondary },
+  inspectKey: { fontWeight: '600', color: tokens.brand.textPrimary },
   emptyWrap: {
     flex: 1,
     justifyContent: 'center',
