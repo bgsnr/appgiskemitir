@@ -1,46 +1,53 @@
 import { useEffect } from 'react'
-import { Tabs } from 'expo-router'
+import { Stack } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import tokens from '../design-tokens.json'
+import { SessionProvider, useSession } from '../lib/session'
 
+// Splash tetap tampil sampai sesi tersimpan selesai dipulihkan, agar halaman masuk tidak berkedip
 SplashScreen.preventAutoHideAsync()
 
-export default function RootLayout() {
-  useEffect(() => {
-    SplashScreen.hideAsync()
-  }, [])
+/** Header halaman turunan (bukan menu utama): judul + tombol kembali. */
+function subPage(title: string) {
+  return {
+    headerShown: true,
+    title,
+    headerStyle: { backgroundColor: tokens.brand.surface },
+    headerTitleStyle: { fontWeight: '700' as const, fontSize: 16, color: tokens.brand.textPrimary },
+    headerTintColor: tokens.brand.primary,
+  }
+}
 
+function RootNavigator() {
+  const { user, isLoading } = useSession()
+
+  useEffect(() => {
+    if (!isLoading) SplashScreen.hideAsync()
+  }, [isLoading])
+
+  // Belum masuk → hanya halaman masuk/daftar; sudah masuk → menu utama. Saat status berubah,
+  // Expo Router otomatis memindahkan ke layar yang tersedia (masuk → Beranda, keluar → Masuk).
   return (
-    <>
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Protected guard={!!user}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="change-password" options={subPage('Ganti Kata Sandi')} />
+        <Stack.Screen name="articles" options={subPage('Semua Artikel')} />
+        <Stack.Screen name="article/[slug]" options={subPage('Artikel')} />
+      </Stack.Protected>
+      <Stack.Protected guard={!user}>
+        <Stack.Screen name="sign-in" />
+      </Stack.Protected>
+    </Stack>
+  )
+}
+
+export default function RootLayout() {
+  return (
+    <SessionProvider>
       <StatusBar style="dark" />
-      <Tabs
-        screenOptions={{
-          headerStyle: { backgroundColor: tokens.brand.surface },
-          headerTitleStyle: { fontWeight: '700', fontSize: 16, color: tokens.brand.textPrimary },
-          headerShadowVisible: true,
-          tabBarActiveTintColor: tokens.brand.primary,
-          tabBarInactiveTintColor: tokens.brand.textSecondary,
-          tabBarStyle: {
-            backgroundColor: tokens.brand.surface,
-            borderTopColor: tokens.brand.border,
-            height: 60,
-            paddingBottom: 8,
-            paddingTop: 6,
-          },
-          tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
-        }}
-      >
-        <Tabs.Screen name="index" options={{ title: 'Beranda' }} />
-        <Tabs.Screen name="map" options={{ title: 'Peta 3D', headerShown: false }} />
-        <Tabs.Screen name="water" options={{ title: 'Sumber Air' }} />
-        <Tabs.Screen name="report" options={{ title: 'Lapor' }} />
-        <Tabs.Screen name="profile" options={{ title: 'Profil' }} />
-        <Tabs.Screen
-          name="education"
-          options={{ title: 'Informasi & Edukasi', href: null }}
-        />
-      </Tabs>
-    </>
+      <RootNavigator />
+    </SessionProvider>
   )
 }

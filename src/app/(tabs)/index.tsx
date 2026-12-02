@@ -8,20 +8,25 @@ import {
   View,
 } from 'react-native'
 import { useRouter } from 'expo-router'
-import tokens from '../design-tokens.json'
-import { API_BASE, mobileApi, type DroughtSummary } from '../lib/api'
+import tokens from '../../design-tokens.json'
+import { ArticleCard } from '../../components/ArticleCard'
+import { API_BASE, mobileApi, type ArticleSummary, type DroughtSummary } from '../../lib/api'
+
+const HEADLINE_COUNT = 3
 
 export default function HomeScreen() {
   const router = useRouter()
   const [summary, setSummary] = useState<DroughtSummary | null>(null)
+  const [articles, setArticles] = useState<ArticleSummary[]>([])
   const [error, setError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
 
   const load = useCallback(async () => {
     try {
-      const data = await mobileApi.getSummary()
+      const [data, news] = await Promise.all([mobileApi.getSummary(), mobileApi.getArticles(10)])
       setError(null)
       setSummary(data)
+      setArticles(news.items)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal terhubung ke server desa.')
     }
@@ -29,12 +34,12 @@ export default function HomeScreen() {
 
   useEffect(() => {
     let active = true
-    mobileApi
-      .getSummary()
-      .then((data) => {
+    Promise.all([mobileApi.getSummary(), mobileApi.getArticles(10)])
+      .then(([data, news]) => {
         if (!active) return
         setError(null)
         setSummary(data)
+        setArticles(news.items)
       })
       .catch((err) => {
         if (!active) return
@@ -44,6 +49,9 @@ export default function HomeScreen() {
       active = false
     }
   }, [])
+
+  const pinned = articles.filter((a) => a.pinned)
+  const latest = articles.filter((a) => !a.pinned).slice(0, HEADLINE_COUNT)
 
   return (
     <ScrollView
@@ -76,7 +84,29 @@ export default function HomeScreen() {
         </View>
       )}
 
+      {pinned.length > 0 && <Text style={styles.sectionTitle}>Pengumuman</Text>}
+      {pinned.map((a) => (
+        <ArticleCard key={a.id} article={a} />
+      ))}
+
+      {latest.length > 0 && (
+        <View style={styles.sectionRow}>
+          <Text style={styles.sectionTitle}>Berita & Informasi Terbaru</Text>
+          <Pressable
+            accessibilityRole="link"
+            style={styles.seeAll}
+            onPress={() => router.push('/articles')}
+          >
+            <Text style={styles.seeAllText}>Lihat semua</Text>
+          </Pressable>
+        </View>
+      )}
+      {latest.map((a) => (
+        <ArticleCard key={a.id} article={a} compact />
+      ))}
+
       <Text style={styles.sectionTitle}>Status Laporan Desa</Text>
+      <Text style={styles.sectionHint}>Jumlah laporan kekeringan warga per tingkat status</Text>
       <View style={styles.statGrid}>
         <View style={styles.statCard}>
           <Text style={styles.statLabel}>Awas</Text>
@@ -124,11 +154,6 @@ export default function HomeScreen() {
           <Text style={styles.actionTitle}>Cari Sumber Air Terdekat</Text>
           <Text style={styles.actionSub}>Lihat detail kondisi sumber air dan rute navigasi</Text>
         </Pressable>
-
-        <Pressable style={styles.actionCard} onPress={() => router.push('/education')}>
-          <Text style={styles.actionTitle}>Informasi & Edukasi Kekeringan</Text>
-          <Text style={styles.actionSub}>Panduan membaca status kekeringan dan hemat air</Text>
-        </Pressable>
       </View>
     </ScrollView>
   )
@@ -165,6 +190,10 @@ const styles = StyleSheet.create({
     color: tokens.brand.textSecondary,
     marginTop: 4,
   },
+  sectionHint: { fontSize: 12, color: tokens.brand.textSecondary, marginTop: -10 },
+  sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
+  seeAll: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
+  seeAllText: { color: tokens.brand.primary, fontWeight: '700', fontSize: 13 },
   statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   statCard: {
     width: '48%',

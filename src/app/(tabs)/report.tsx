@@ -10,8 +10,8 @@ import {
 } from 'react-native'
 import * as ImagePicker from 'expo-image-picker'
 import * as Location from 'expo-location'
-import tokens from '../design-tokens.json'
-import { generateUuidV4, mobileApi } from '../lib/api'
+import tokens from '../../design-tokens.json'
+import { generateUuidV4, mobileApi } from '../../lib/api'
 
 const SEVERITIES = ['normal', 'waspada', 'siaga', 'awas'] as const
 const CATEGORIES = [
@@ -99,7 +99,7 @@ export default function ReportScreen() {
     } catch (err) {
       setError(
         err instanceof Error
-          ? `${err.message} (Pastikan sudah login di menu Profil)`
+          ? err.message
           : 'Gagal mengirim laporan.'
       )
     } finally {

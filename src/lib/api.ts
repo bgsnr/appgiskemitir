@@ -81,6 +81,27 @@ export interface DroughtSummary {
   totalPublicLayers: number
 }
 
+/** Kartu artikel/pengumuman (GET /api/v1/articles). */
+export interface ArticleSummary {
+  id: string
+  slug: string
+  judul: string
+  ringkasan: string
+  kategori: string
+  coverKey: string | null
+  pinned: boolean
+  publishedAt: string | null
+}
+
+/** Artikel lengkap (GET /api/v1/articles/:slug); `isi` berformat Markdown sederhana. */
+export interface ArticleDetail extends ArticleSummary {
+  isi: string
+  updatedAt: string
+}
+
+/** URL file di storage backend (foto sampul artikel, foto laporan). */
+export const storageUrl = (key: string) => `${API_BASE}/api/v1/storage/${key}`
+
 /** UserProfile dari openapi.json bekemitir. */
 export interface AuthUser {
   id: string
@@ -259,6 +280,9 @@ export const mobileApi = {
   updateMe: (patch: { name?: string; phone?: string; adminUnitId?: string }) =>
     apiRequest<{ user: AuthUser }>('/api/v1/auth/me', { method: 'PATCH', body: JSON.stringify(patch) }),
   getDusun: () => apiRequest<{ items: AdminUnit[] }>('/api/v1/admin-units?level=dusun'),
+  getArticles: (limit = 20) => apiRequest<{ items: ArticleSummary[] }>(`/api/v1/articles?limit=${limit}`),
+  getArticle: (slug: string) =>
+    apiRequest<{ article: ArticleDetail }>(`/api/v1/articles/${encodeURIComponent(slug)}`),
   logout: async (): Promise<void> => {
     const storedRefresh = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY)
     try {

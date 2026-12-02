@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import * as Location from 'expo-location'
-import tokens from '../design-tokens.json'
-import { haversineMeters, mobileApi, type Observation } from '../lib/api'
+import tokens from '../../design-tokens.json'
+import { haversineMeters, mobileApi, type Observation } from '../../lib/api'
 
 const WATER_CATEGORIES = new Set(['mata_air', 'sumur_warga', 'tandon_air', 'sumber_air'])
 

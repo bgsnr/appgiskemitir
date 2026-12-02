@@ -3,14 +3,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import * as Location from 'expo-location'
 import Mapbox from '@rnmapbox/maps'
-import tokens from '../design-tokens.json'
+import tokens from '../../design-tokens.json'
 import {
   API_BASE,
   MAPBOX_TOKEN,
   mobileApi,
   type MapConfig,
   type SpatialLayer,
-} from '../lib/api'
+} from '../../lib/api'
 
 const HAS_VALID_TOKEN = Boolean(
   MAPBOX_TOKEN && MAPBOX_TOKEN.startsWith('pk.') && !MAPBOX_TOKEN.includes('ganti_dengan')

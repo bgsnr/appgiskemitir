@@ -165,7 +165,7 @@ export function LoginForm({
       {showForgot && (
         <Text style={styles.meta}>
           Tekan &quot;Masuk dengan Google&quot; memakai akun Google yang Anda daftarkan, lalu buat kata sandi baru di
-          halaman Profil.
+          menu Profil → Ganti Kata Sandi.
         </Text>
       )}
 
@@ -273,25 +273,22 @@ export function RegisterForm({
   )
 }
 
-/** Profil warga: ubah nama/HP/dusun, ganti kata sandi (sandi lama atau verifikasi Google), keluar. */
+/** Profil warga: ubah nama/HP/dusun, tautan ke halaman Ganti Kata Sandi, keluar. */
 export function ProfileForm({
   user,
   dusunList,
   onUserChange,
+  onOpenChangePassword,
 }: {
   user: AuthUser
   dusunList: AdminUnit[]
   onUserChange: (user: AuthUser | null) => void
+  onOpenChangePassword: () => void
 }) {
   const [name, setName] = useState(user.name)
   const [phone, setPhone] = useState(user.phone ?? '')
   const [dusunId, setDusunId] = useState(user.adminUnitId)
-  const [forgot, setForgot] = useState(false)
-  const [currentPassword, setCurrentPassword] = useState('')
-  const [newPassword, setNewPassword] = useState('')
-  const [confirm, setConfirm] = useState('')
   const profile = useAction()
-  const password = useAction()
 
   const profileChanged = name.trim() !== user.name || phone.trim() !== (user.phone ?? '') || dusunId !== user.adminUnitId
 
@@ -306,28 +303,6 @@ export function ProfileForm({
       setPhone(res.user.phone ?? '')
       return 'Profil tersimpan.'
     })
-
-  const handleChangePassword = () => {
-    if (newPassword !== confirm) {
-      password.setFeedback({ ok: false, text: 'Konfirmasi kata sandi baru tidak sama.' })
-      return
-    }
-    void password.run(async () => {
-      if (forgot) {
-        // Lupa sandi lama: buktikan identitas dengan memilih ulang akun Google pemilik akun
-        const account = await pickGoogleAccount()
-        if (!account) return null
-        onUserChange(await mobileApi.changePassword({ newPassword, googleIdToken: account.idToken }))
-      } else {
-        onUserChange(await mobileApi.changePassword({ newPassword, currentPassword }))
-      }
-      setCurrentPassword('')
-      setNewPassword('')
-      setConfirm('')
-      setForgot(false)
-      return 'Kata sandi diganti. Perangkat lain yang memakai akun ini sudah dikeluarkan.'
-    })
-  }
 
   const handleLogout = () =>
     profile.run(async () => {
@@ -359,34 +334,83 @@ export function ProfileForm({
         />
       </Card>
 
-      <Card>
-        <Text style={styles.title}>{forgot ? 'Buat Kata Sandi Baru' : 'Ganti Kata Sandi'}</Text>
-        {forgot ? (
-          <Text style={styles.meta}>
-            Setelah menekan tombol di bawah, pilih akun Google yang Anda pakai saat mendaftar untuk membuktikan bahwa
-            ini akun Anda.
-          </Text>
-        ) : (
-          <Field label="Kata Sandi Lama" value={currentPassword} onChangeText={setCurrentPassword} secureTextEntry autoComplete="password" />
-        )}
-        <Field label="Kata Sandi Baru (min. 8 karakter)" value={newPassword} onChangeText={setNewPassword} secureTextEntry autoComplete="new-password" />
-        <Field label="Ulangi Kata Sandi Baru" value={confirm} onChangeText={setConfirm} secureTextEntry autoComplete="new-password" />
-        <FeedbackText feedback={password.feedback} />
-        <Button
-          title={forgot ? 'Verifikasi dengan Google & Simpan' : 'Ganti Kata Sandi'}
-          onPress={handleChangePassword}
-          disabled={password.busy || newPassword.length < 8 || (!forgot && !currentPassword)}
-        />
-        <Button
-          title={forgot ? 'Saya ingat kata sandi lama' : 'Lupa kata sandi lama?'}
-          variant="link"
-          onPress={() => setForgot(!forgot)}
-          disabled={password.busy}
-        />
-      </Card>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityHint="Membuka halaman ganti kata sandi"
+        style={({ pressed }) => [styles.card, styles.menuRow, pressed && styles.menuRowPressed]}
+        onPress={onOpenChangePassword}
+      >
+        <View style={styles.flex}>
+          <Text style={styles.title}>Ganti Kata Sandi</Text>
+          <Text style={styles.meta}>Dengan kata sandi lama, atau verifikasi akun Google bila lupa</Text>
+        </View>
+        <Text style={styles.chevron}>›</Text>
+      </Pressable>
 
       <Button title="Keluar" variant="danger" onPress={handleLogout} disabled={profile.busy} />
     </>
+  )
+}
+
+/** Ganti kata sandi: dengan sandi lama, atau (lupa) verifikasi ulang akun Google pemilik akun. */
+export function ChangePasswordForm({
+  onUserChange,
+  onDone,
+}: {
+  onUserChange: (user: AuthUser) => void
+  onDone: (message: string) => void
+}) {
+  const [forgot, setForgot] = useState(false)
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const password = useAction()
+
+  const handleChangePassword = () => {
+    if (newPassword !== confirm) {
+      password.setFeedback({ ok: false, text: 'Konfirmasi kata sandi baru tidak sama.' })
+      return
+    }
+    void password.run(async () => {
+      if (forgot) {
+        // Lupa sandi lama: buktikan identitas dengan memilih ulang akun Google pemilik akun
+        const account = await pickGoogleAccount()
+        if (!account) return null
+        onUserChange(await mobileApi.changePassword({ newPassword, googleIdToken: account.idToken }))
+      } else {
+        onUserChange(await mobileApi.changePassword({ newPassword, currentPassword }))
+      }
+      onDone('Kata sandi diganti. Perangkat lain yang memakai akun ini sudah dikeluarkan.')
+      return null
+    })
+  }
+
+  return (
+    <Card>
+      <Text style={styles.title}>{forgot ? 'Buat Kata Sandi Baru' : 'Ganti Kata Sandi'}</Text>
+      {forgot ? (
+        <Text style={styles.meta}>
+          Setelah menekan tombol di bawah, pilih akun Google yang Anda pakai saat mendaftar untuk membuktikan bahwa
+          ini akun Anda.
+        </Text>
+      ) : (
+        <Field label="Kata Sandi Lama" value={currentPassword} onChangeText={setCurrentPassword} secureTextEntry autoComplete="password" />
+      )}
+      <Field label="Kata Sandi Baru (min. 8 karakter)" value={newPassword} onChangeText={setNewPassword} secureTextEntry autoComplete="new-password" />
+      <Field label="Ulangi Kata Sandi Baru" value={confirm} onChangeText={setConfirm} secureTextEntry autoComplete="new-password" />
+      <FeedbackText feedback={password.feedback} />
+      <Button
+        title={forgot ? 'Verifikasi dengan Google & Simpan' : 'Ganti Kata Sandi'}
+        onPress={handleChangePassword}
+        disabled={password.busy || newPassword.length < 8 || (!forgot && !currentPassword)}
+      />
+      <Button
+        title={forgot ? 'Saya ingat kata sandi lama' : 'Lupa kata sandi lama?'}
+        variant="link"
+        onPress={() => setForgot(!forgot)}
+        disabled={password.busy}
+      />
+    </Card>
   )
 }
 
@@ -450,6 +474,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   checkboxOn: { backgroundColor: tokens.brand.primary },
+  menuRow: { flexDirection: 'row', alignItems: 'center', minHeight: 64 },
+  menuRowPressed: { backgroundColor: tokens.brand.primaryLight },
+  chevron: { fontSize: 28, color: tokens.brand.textSecondary, paddingLeft: 8 },
   checkMark: { color: '#FFFFFF', fontWeight: '700' },
   btn: { borderRadius: 6, minHeight: 48, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12 },
   btnDisabled: { opacity: 0.5 },
