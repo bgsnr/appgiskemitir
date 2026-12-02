@@ -170,9 +170,10 @@ export function LoginForm({
       )}
 
       <FeedbackText feedback={feedback} />
-      <View style={styles.row}>
+      <View style={[styles.row, styles.registerRow]}>
         <Text style={styles.meta}>Belum punya akun?</Text>
-        <Button title="Daftar dengan Google" variant="link" onPress={handleRegister} disabled={busy} />
+        {/* Pendaftaran selalu lewat akun Google dulu, lalu form data diri */}
+        <Button title="Klik di sini" variant="link" onPress={handleRegister} disabled={busy} />
       </View>
     </Card>
   )
@@ -221,7 +222,7 @@ export function RegisterForm({
         return null
       } catch (err) {
         if (err instanceof ApiError && err.code === 'INVALID_GOOGLE_TOKEN') {
-          throw new Error('Sesi Google sudah kedaluwarsa. Tekan Batal lalu ulangi Daftar dengan Google.')
+          throw new Error('Sesi Google sudah kedaluwarsa. Tekan Batal lalu daftar ulang.')
         }
         throw err
       }
@@ -424,6 +425,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
+  registerRow: { justifyContent: 'center', gap: 2 },
   flex: { flex: 1 },
   title: { fontSize: 16, fontWeight: '700', color: tokens.brand.textPrimary },
   name: { fontSize: 18, fontWeight: '700', color: tokens.brand.textPrimary },

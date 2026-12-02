@@ -40,9 +40,6 @@ export default function SignInScreen() {
           />
           <Text style={styles.kicker}>DESA KEMITIR</Text>
           <Text style={styles.title}>{tokens.brand.appName}</Text>
-          <Text style={styles.subtitle}>
-            Masuk atau daftar untuk melapor kondisi kekeringan dan melihat peta risiko desa.
-          </Text>
         </View>
 
         {offline && (
@@ -78,6 +75,7 @@ export default function SignInScreen() {
         )}
 
         <Text style={styles.serverInfo}>Server API: {API_BASE}</Text>
+        <Text style={styles.copyright}>© 2026 Tim 3 KKN-T Universitas Diponegoro</Text>
       </ScrollView>
     </SafeAreaView>
   )
@@ -90,7 +88,6 @@ const styles = StyleSheet.create({
   logo: { width: 120, height: 120, marginBottom: 8 },
   kicker: { fontSize: 11, fontWeight: '700', color: tokens.brand.primary, letterSpacing: 0.8 },
   title: { fontSize: 22, fontWeight: '700', color: tokens.brand.textPrimary, textAlign: 'center' },
-  subtitle: { fontSize: 13, color: tokens.brand.textSecondary, lineHeight: 18, textAlign: 'center' },
   offlineBox: {
     backgroundColor: '#FEF2F2',
     borderWidth: 1,
@@ -112,4 +109,5 @@ const styles = StyleSheet.create({
   },
   retryText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
   serverInfo: { fontSize: 11.5, color: tokens.brand.textSecondary, textAlign: 'center' },
+  copyright: { fontSize: 12, color: tokens.brand.textSecondary, textAlign: 'center', marginTop: 8 },
 })
