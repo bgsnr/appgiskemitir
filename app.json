@@ -59,7 +59,7 @@
       "expo-status-bar",
       "expo-web-browser",
       "@rnmapbox/maps/app.plugin.js",
-      "@react-native-google-signin/google-signin"
+      "@react-native-google-signin/google-signin/app.plugin.js"
     ],
     "experiments": {
       "typedRoutes": true,
