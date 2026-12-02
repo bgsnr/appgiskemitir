@@ -1,79 +1,44 @@
 import { useEffect, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text } from 'react-native'
 import { useRouter } from 'expo-router'
 import tokens from '../design-tokens.json'
-import { API_BASE, mobileApi, type AuthUser } from '../lib/api'
+import { LoginForm, ProfileForm, RegisterForm } from '../components/AccountForms'
+import { API_BASE, mobileApi, type AdminUnit, type AuthUser } from '../lib/api'
+import type { GoogleAccount } from '../lib/googleAuth'
 
 export default function ProfileScreen() {
   const router = useRouter()
   const [user, setUser] = useState<AuthUser | null>(null)
-  const [email, setEmail] = useState('petugas@kemitir.id')
-  const [password, setPassword] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [registering, setRegistering] = useState<{ account: GoogleAccount; note?: string } | null>(null)
+  const [dusunList, setDusunList] = useState<AdminUnit[]>([])
 
   useEffect(() => {
     mobileApi.getMe().then(setUser)
+    mobileApi
+      .getDusun()
+      .then((res) => setDusunList(res.items))
+      .catch(() => undefined)
   }, [])
 
-  const handleLogin = async () => {
-    setError(null)
-    setBusy(true)
-    try {
-      const u = await mobileApi.login(email.trim(), password)
-      setUser(u)
-      setPassword('')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login gagal.')
-    } finally {
-      setBusy(false)
-    }
+  const signedIn = (u: AuthUser) => {
+    setRegistering(null)
+    setUser(u)
   }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {user ? (
-        <View style={styles.card}>
-          <Text style={styles.name}>{user.name}</Text>
-          <Text style={styles.meta}>
-            {user.email} · Peran: {user.role}
-          </Text>
-          <Pressable
-            style={styles.logoutBtn}
-            onPress={async () => {
-              await mobileApi.logout()
-              setUser(null)
-            }}
-          >
-            <Text style={styles.logoutText}>Keluar</Text>
-          </Pressable>
-        </View>
+        <ProfileForm key={user.id} user={user} dusunList={dusunList} onUserChange={setUser} />
+      ) : registering ? (
+        <RegisterForm
+          account={registering.account}
+          note={registering.note}
+          dusunList={dusunList}
+          onRegistered={signedIn}
+          onCancel={() => setRegistering(null)}
+        />
       ) : (
-        <View style={styles.card}>
-          <Text style={styles.title}>Masuk Akun Lapangan</Text>
-          <Text style={styles.meta}>
-            Token disimpan terenkripsi menggunakan Android Keystore (expo-secure-store).
-          </Text>
-          <TextInput
-            style={styles.input}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            placeholder="Email"
-            value={email}
-            onChangeText={setEmail}
-          />
-          <TextInput
-            style={styles.input}
-            secureTextEntry
-            placeholder="Kata Sandi"
-            value={password}
-            onChangeText={setPassword}
-          />
-          {error && <Text style={styles.errorText}>{error}</Text>}
-          <Pressable style={styles.primaryBtn} disabled={busy} onPress={handleLogin}>
-            <Text style={styles.primaryBtnText}>{busy ? 'Memproses...' : 'Masuk'}</Text>
-          </Pressable>
-        </View>
+        <LoginForm onLoggedIn={signedIn} onRegister={(account, note) => setRegistering({ account, note })} />
       )}
 
       <Pressable style={styles.linkCard} onPress={() => router.push('/education')}>
@@ -89,41 +54,7 @@ export default function ProfileScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: tokens.brand.background },
   content: { padding: 16, gap: 14 },
-  card: {
-    backgroundColor: tokens.brand.surface,
-    borderWidth: 1,
-    borderColor: tokens.brand.border,
-    borderRadius: 8,
-    padding: 16,
-    gap: 10,
-  },
-  title: { fontSize: 16, fontWeight: '700', color: tokens.brand.textPrimary },
-  name: { fontSize: 18, fontWeight: '700', color: tokens.brand.textPrimary },
   meta: { fontSize: 12.5, color: tokens.brand.textSecondary },
-  input: {
-    borderWidth: 1,
-    borderColor: tokens.brand.border,
-    borderRadius: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-  },
-  primaryBtn: {
-    backgroundColor: tokens.brand.primary,
-    borderRadius: 6,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  primaryBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
-  logoutBtn: {
-    borderWidth: 1,
-    borderColor: '#DC2626',
-    borderRadius: 6,
-    paddingVertical: 10,
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  logoutText: { color: '#DC2626', fontWeight: '600', fontSize: 13.5 },
   linkCard: {
     backgroundColor: tokens.brand.surface,
     borderWidth: 1,
@@ -133,6 +64,5 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   linkTitle: { fontSize: 14, fontWeight: '600', color: tokens.brand.textPrimary },
-  errorText: { color: '#B91C1C', fontSize: 12.5 },
   serverInfo: { fontSize: 11.5, color: tokens.brand.textSecondary, textAlign: 'center' },
 })

@@ -81,11 +81,57 @@ export interface DroughtSummary {
   totalPublicLayers: number
 }
 
+/** UserProfile dari openapi.json bekemitir. */
 export interface AuthUser {
   id: string
-  email: string
+  username: string | null
+  email: string | null
+  phone: string | null
   name: string
-  role: 'anon' | 'petugas' | 'admin'
+  role: 'warga' | 'admin'
+  isActive: boolean
+  adminUnitId: string | null
+}
+
+/** Error dari envelope backend, membawa `code` (mis. NOT_REGISTERED) agar layar bisa bereaksi. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | undefined,
+    readonly status: number
+  ) {
+    super(message)
+  }
+}
+
+interface MobileSession {
+  user: AuthUser
+  accessToken: string
+  refreshToken: string
+}
+
+export interface AdminUnit {
+  id: string
+  kode: string
+  nama: string
+  level: string
+  parentId: string | null
+}
+
+// Endpoint yang tidak boleh memicu refresh otomatis (sudah urusan sesi itu sendiri)
+const NO_REFRESH_PATHS = [
+  '/api/v1/auth/google',
+  '/api/v1/auth/warga/login',
+  '/api/v1/auth/register',
+  '/api/v1/auth/refresh',
+  '/api/v1/auth/logout',
+]
+
+/** Simpan sesi baru: access token di memori, refresh token di Android Keystore (secure-store). */
+async function saveSession(session: MobileSession): Promise<AuthUser> {
+  inMemoryAccessToken = session.accessToken
+  await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, session.refreshToken)
+  return session.user
 }
 
 export function generateUuidV4(): string {
@@ -137,14 +183,14 @@ async function apiRequest<T>(path: string, init: RequestInit = {}, allowRefresh 
 
   const res = await fetch(`${API_BASE}${path}`, { ...init, headers })
 
-  if (res.status === 401 && allowRefresh && !path.startsWith('/api/v1/auth/')) {
+  if (res.status === 401 && allowRefresh && !NO_REFRESH_PATHS.includes(path)) {
     const ok = await tryRefreshTokens()
     if (ok) return apiRequest<T>(path, init, false)
   }
 
   const json = (await res.json()) as ApiEnvelope<T>
   if (!res.ok || !json.success || json.data === undefined) {
-    throw new Error(json.error?.message || `HTTP ${res.status}`)
+    throw new ApiError(json.error?.message || `HTTP ${res.status}`, json.error?.code, res.status)
   }
   return json.data
 }
@@ -166,23 +212,53 @@ export const mobileApi = {
       return null
     }
   },
-  login: async (email: string, password: string): Promise<AuthUser> => {
-    const data = await apiRequest<{
-      user: AuthUser
-      accessToken: string
-      refreshToken: string
-    }>(
-      '/api/v1/auth/login',
-      {
+  /** Warga masuk dengan ID token Google; akun dibuat otomatis saat login pertama. */
+  /** Warga terdaftar masuk dengan Google. Belum terdaftar → ApiError code NOT_REGISTERED. */
+  loginWithGoogle: async (idToken: string): Promise<AuthUser> =>
+    saveSession(
+      await apiRequest<MobileSession>(
+        '/api/v1/auth/google',
+        { method: 'POST', body: JSON.stringify({ idToken }) },
+        false
+      )
+    ),
+  /** Warga masuk dengan email Google + kata sandi. */
+  loginWithPassword: async (email: string, password: string): Promise<AuthUser> =>
+    saveSession(
+      await apiRequest<MobileSession>(
+        '/api/v1/auth/warga/login',
+        { method: 'POST', body: JSON.stringify({ email, password }) },
+        false
+      )
+    ),
+  /** Registrasi warga: ID token Google + data diri (semua wajib) & persetujuan privasi. */
+  register: async (input: {
+    idToken: string
+    name: string
+    phone: string
+    password: string
+    adminUnitId: string
+  }): Promise<AuthUser> =>
+    saveSession(
+      await apiRequest<MobileSession>(
+        '/api/v1/auth/register',
+        { method: 'POST', body: JSON.stringify({ ...input, consent: true }) },
+        false
+      )
+    ),
+  /** Ganti kata sandi dengan sandi lama ATAU verifikasi ulang Google; perangkat ini dapat sesi baru. */
+  changePassword: async (
+    input: { newPassword: string } & ({ currentPassword: string } | { googleIdToken: string })
+  ): Promise<AuthUser> =>
+    saveSession(
+      await apiRequest<MobileSession>('/api/v1/auth/me/password', {
         method: 'POST',
-        body: JSON.stringify({ email, password, clientType: 'mobile' }),
-      },
-      false
-    )
-    inMemoryAccessToken = data.accessToken
-    await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, data.refreshToken)
-    return data.user
-  },
+        body: JSON.stringify(input),
+      })
+    ),
+  updateMe: (patch: { name?: string; phone?: string; adminUnitId?: string }) =>
+    apiRequest<{ user: AuthUser }>('/api/v1/auth/me', { method: 'PATCH', body: JSON.stringify(patch) }),
+  getDusun: () => apiRequest<{ items: AdminUnit[] }>('/api/v1/admin-units?level=dusun'),
   logout: async (): Promise<void> => {
     const storedRefresh = await SecureStore.getItemAsync(REFRESH_TOKEN_KEY)
     try {
@@ -217,7 +293,7 @@ export const mobileApi = {
     const blob = await (await fetch(uri)).blob()
     const contentType = ['image/png', 'image/webp'].includes(blob.type) ? blob.type : 'image/jpeg'
     const target = await apiRequest<{ key: string; uploadUrl: string }>(
-      '/api/v1/observations/photo-presign',
+      '/api/v1/reports/photo-presign',
       { method: 'POST', body: JSON.stringify({ contentType, sizeBytes: blob.size }) }
     )
 
