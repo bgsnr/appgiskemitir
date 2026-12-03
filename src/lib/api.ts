@@ -63,25 +63,48 @@ export interface SpatialLayer {
   styleConfig: Record<string, unknown>
 }
 
-export interface Observation {
+export type DroughtSeverity = 'normal' | 'waspada' | 'siaga' | 'awas'
+export type JenisKondisi =
+  | 'air_sumur_berkurang'
+  | 'air_sumur_habis'
+  | 'sumber_air_kering'
+  | 'gagal_panen'
+  | 'butuh_air_bersih'
+  | 'lainnya'
+
+export interface WaterSourceItem {
   id: string
-  category: string
-  severity: 'normal' | 'waspada' | 'siaga' | 'awas'
-  title: string
-  notes: string
-  observedAt: string
+  kode: string
+  nama: string
+  jenis: string
+  akses: 'umum' | 'pribadi'
+  dusunNama: string | null
+  kondisiTerkini: 'baik' | 'berkurang' | 'kering' | 'rusak' | null
+  kondisiKemarau: 'baik' | 'berkurang' | 'kering' | 'rusak' | null
+  debit: number | null
+  kkPengguna: number | null
+  catatan: string
   lng: number
   lat: number
 }
 
+export interface MyReportItem {
+  id: string
+  jenisKondisi: JenisKondisi
+  severity: DroughtSeverity
+  keterangan: string
+  status: 'terkirim' | 'diverifikasi' | 'ditindaklanjuti' | 'selesai' | 'ditolak'
+  catatanStatus: string | null
+  observedAt: string
+}
+
 export interface DroughtSummary {
-  totalObservations: number
+  totalReports: number
   bySeverity: { normal: number; waspada: number; siaga: number; awas: number }
   latestObservedAt: string | null
   totalPublicLayers: number
 }
 
-/** Kartu artikel/pengumuman (GET /api/v1/articles). */
 export interface ArticleSummary {
   id: string
   slug: string
@@ -93,16 +116,13 @@ export interface ArticleSummary {
   publishedAt: string | null
 }
 
-/** Artikel lengkap (GET /api/v1/articles/:slug); `isi` berformat Markdown sederhana. */
 export interface ArticleDetail extends ArticleSummary {
   isi: string
   updatedAt: string
 }
 
-/** URL file di storage backend (foto sampul artikel, foto laporan). */
 export const storageUrl = (key: string) => `${API_BASE}/api/v1/storage/${key}`
 
-/** UserProfile dari openapi.json bekemitir. */
 export interface AuthUser {
   id: string
   username: string | null
@@ -114,7 +134,6 @@ export interface AuthUser {
   adminUnitId: string | null
 }
 
-/** Error dari envelope backend, membawa `code` (mis. NOT_REGISTERED) agar layar bisa bereaksi. */
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -139,7 +158,6 @@ export interface AdminUnit {
   parentId: string | null
 }
 
-// Endpoint yang tidak boleh memicu refresh otomatis (sudah urusan sesi itu sendiri)
 const NO_REFRESH_PATHS = [
   '/api/v1/auth/google',
   '/api/v1/auth/warga/login',
@@ -148,7 +166,6 @@ const NO_REFRESH_PATHS = [
   '/api/v1/auth/logout',
 ]
 
-/** Simpan sesi baru: access token di memori, refresh token di Android Keystore (secure-store). */
 async function saveSession(session: MobileSession): Promise<AuthUser> {
   inMemoryAccessToken = session.accessToken
   await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, session.refreshToken)
@@ -156,7 +173,6 @@ async function saveSession(session: MobileSession): Promise<AuthUser> {
 }
 
 export function generateUuidV4(): string {
-  // UUID v4 ringan tanpa dependensi tambahan untuk clientId idempoten offline-first
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0
     const v = c === 'x' ? r : (r & 0x3) | 0x8
@@ -174,7 +190,6 @@ async function tryRefreshTokens(): Promise<boolean> {
     body: JSON.stringify({ refreshToken: storedRefresh }),
   })
   if (!res.ok) {
-    // Hanya 401 berarti sesi benar-benar tidak sah; 429/5xx/server mati jangan sampai me-logout petugas
     if (res.status === 401) {
       inMemoryAccessToken = null
       await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY)
@@ -220,7 +235,8 @@ export const mobileApi = {
   getMapConfig: () => apiRequest<MapConfig>('/api/v1/map-config'),
   getLayers: () => apiRequest<{ items: SpatialLayer[] }>('/api/v1/layers'),
   getSummary: () => apiRequest<DroughtSummary>('/api/v1/summaries/drought'),
-  getObservations: () => apiRequest<{ items: Observation[] }>('/api/v1/observations?limit=50'),
+  getWaterSources: () => apiRequest<{ items: WaterSourceItem[] }>('/api/v1/water-sources'),
+  getMyReports: () => apiRequest<{ items: MyReportItem[] }>('/api/v1/reports/mine?limit=20'),
   getMe: async (): Promise<AuthUser | null> => {
     if (!inMemoryAccessToken) {
       const refreshed = await tryRefreshTokens()
@@ -233,8 +249,6 @@ export const mobileApi = {
       return null
     }
   },
-  /** Warga masuk dengan ID token Google; akun dibuat otomatis saat login pertama. */
-  /** Warga terdaftar masuk dengan Google. Belum terdaftar → ApiError code NOT_REGISTERED. */
   loginWithGoogle: async (idToken: string): Promise<AuthUser> =>
     saveSession(
       await apiRequest<MobileSession>(
@@ -243,7 +257,6 @@ export const mobileApi = {
         false
       )
     ),
-  /** Warga masuk dengan email Google + kata sandi. */
   loginWithPassword: async (email: string, password: string): Promise<AuthUser> =>
     saveSession(
       await apiRequest<MobileSession>(
@@ -252,7 +265,6 @@ export const mobileApi = {
         false
       )
     ),
-  /** Registrasi warga: ID token Google + data diri (semua wajib) & persetujuan privasi. */
   register: async (input: {
     idToken: string
     name: string
@@ -267,7 +279,6 @@ export const mobileApi = {
         false
       )
     ),
-  /** Ganti kata sandi dengan sandi lama ATAU verifikasi ulang Google; perangkat ini dapat sesi baru. */
   changePassword: async (
     input: { newPassword: string } & ({ currentPassword: string } | { googleIdToken: string })
   ): Promise<AuthUser> =>
@@ -296,23 +307,39 @@ export const mobileApi = {
       await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY)
     }
   },
-  syncObservation: (item: {
+  syncReport: (item: {
     clientId: string
-    category: string
-    severity: 'normal' | 'waspada' | 'siaga' | 'awas'
-    title: string
-    notes: string
+    jenisKondisi: JenisKondisi
+    severity: DroughtSeverity
+    keterangan: string
     lng: number
     lat: number
     observedAt: string
-    properties?: Record<string, unknown>
-    photoKey?: string
+    photoKeys?: string[]
   }) =>
-    apiRequest<{ syncedCount: number }>('/api/v1/observations/sync', {
+    apiRequest<{ syncedCount: number }>('/api/v1/reports/sync', {
       method: 'POST',
       body: JSON.stringify({ items: [item] }),
     }),
-  /** Unggah foto (URI lokal dari kamera) lalu kembalikan storage key untuk `photoKey`. */
+  createParticipatoryPoint: (payload: {
+    clientId: string
+    categoryKode: string
+    keterangan: string
+    dampak: 'rendah' | 'sedang' | 'tinggi'
+    lng: number
+    lat: number
+  }) =>
+    apiRequest<{ item: { id: string } }>('/api/v1/participatory', {
+      method: 'POST',
+      body: JSON.stringify({
+        clientId: payload.clientId,
+        categoryKode: payload.categoryKode,
+        keterangan: payload.keterangan,
+        dampak: payload.dampak,
+        statusValidasi: 'menunggu_validasi',
+        geometry: { type: 'Point', coordinates: [payload.lng, payload.lat] },
+      }),
+    }),
   uploadPhoto: async (uri: string): Promise<string> => {
     const blob = await (await fetch(uri)).blob()
     const contentType = ['image/png', 'image/webp'].includes(blob.type) ? blob.type : 'image/jpeg'
@@ -321,7 +348,6 @@ export const mobileApi = {
       { method: 'POST', body: JSON.stringify({ contentType, sizeBytes: blob.size }) }
     )
 
-    // Foto selalu diunggah ke backend (yang menyimpannya ke RustFS), bukan langsung ke storage
     const res = await fetch(`${API_BASE}${target.uploadUrl}`, {
       method: 'PUT',
       headers: {

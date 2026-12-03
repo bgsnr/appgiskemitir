@@ -2,22 +2,24 @@ import { useEffect, useState } from 'react'
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import * as Location from 'expo-location'
 import tokens from '../../design-tokens.json'
-import { haversineMeters, mobileApi, type Observation } from '../../lib/api'
+import { haversineMeters, mobileApi, type WaterSourceItem } from '../../lib/api'
 
-const WATER_CATEGORIES = new Set(['mata_air', 'sumur_warga', 'tandon_air', 'sumber_air'])
+const KONDISI_LABEL: Record<string, string> = {
+  baik: 'Mengalir Baik',
+  berkurang: 'Debit Berkurang',
+  kering: 'Kering Saat Kemarau',
+  rusak: 'Rusak',
+}
 
 export default function WaterSourcesScreen() {
-  const [items, setItems] = useState<Observation[]>([])
+  const [items, setItems] = useState<WaterSourceItem[]>([])
   const [myPos, setMyPos] = useState<{ lat: number; lng: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     mobileApi
-      .getObservations()
-      .then((res) => {
-        const filtered = res.items.filter((o) => WATER_CATEGORIES.has(o.category))
-        setItems(filtered.length > 0 ? filtered : res.items)
-      })
+      .getWaterSources()
+      .then((res) => setItems(res.items))
       .catch((err) => setError(err instanceof Error ? err.message : 'Gagal memuat sumber air.'))
 
     Location.requestForegroundPermissionsAsync()
@@ -46,28 +48,38 @@ export default function WaterSourcesScreen() {
       {error && <Text style={styles.errorText}>{error}</Text>}
       {sorted.map((item) => {
         const dist = myPos ? haversineMeters(myPos.lat, myPos.lng, item.lat, item.lng) : null
-        const sevColor = tokens.droughtSeverity[item.severity]
+        const condKey = item.kondisiTerkini ?? 'baik'
+        const condColor =
+          tokens.waterCondition[condKey as keyof typeof tokens.waterCondition] ??
+          tokens.waterCondition.baik
         return (
           <View key={item.id} style={styles.card}>
             <View style={styles.cardTop}>
-              <Text style={styles.cardTitle}>{item.title}</Text>
-              <Text style={[styles.badge, { color: sevColor, borderColor: sevColor }]}>
-                {item.severity}
+              <Text style={styles.cardTitle}>{item.nama}</Text>
+              <Text style={[styles.badge, { color: condColor, borderColor: condColor }]}>
+                {KONDISI_LABEL[condKey] ?? condKey}
               </Text>
             </View>
             <Text style={styles.meta}>
-              Kategori: {item.category}
-              {dist !== null ? ` · ±${dist} m dari lokasi Anda` : ''}
+              {item.jenis.replace(/_/g, ' ')}
+              {item.dusunNama ? ` · ${item.dusunNama}` : ''}
+              {dist !== null ? ` · ±${dist} m dari Anda` : ''}
             </Text>
-            {item.notes ? <Text style={styles.notes}>{item.notes}</Text> : null}
+            {item.debit !== null ? (
+              <Text style={styles.meta}>Debit: {item.debit} L/detik</Text>
+            ) : null}
+            {item.catatan ? <Text style={styles.notes}>{item.catatan}</Text> : null}
             <Pressable style={styles.routeBtn} onPress={() => openRoute(item.lat, item.lng)}>
-              <Text style={styles.routeBtnText}>Rute ke Sumber Air</Text>
+              <Text style={styles.routeBtnText}>Rute Menuju Sumber Air</Text>
             </Pressable>
           </View>
         )
       })}
       {sorted.length === 0 && !error && (
-        <Text style={styles.meta}>Belum ada titik sumber air tercatat.</Text>
+        <Text style={styles.meta}>
+          Belum ada titik sumber air tercatat di database desa. Data dari survei akan otomatis
+          tampil di sini.
+        </Text>
       )}
     </ScrollView>
   )
@@ -89,7 +101,6 @@ const styles = StyleSheet.create({
   badge: {
     fontSize: 11,
     fontWeight: '700',
-    textTransform: 'uppercase',
     borderWidth: 1,
     borderRadius: 4,
     paddingHorizontal: 6,

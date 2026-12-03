@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   Image,
   Pressable,
@@ -11,30 +11,54 @@ import {
 import * as ImagePicker from 'expo-image-picker'
 import * as Location from 'expo-location'
 import tokens from '../../design-tokens.json'
-import { generateUuidV4, mobileApi } from '../../lib/api'
+import {
+  generateUuidV4,
+  mobileApi,
+  type DroughtSeverity,
+  type JenisKondisi,
+  type MyReportItem,
+} from '../../lib/api'
 
-const SEVERITIES = ['normal', 'waspada', 'siaga', 'awas'] as const
-const CATEGORIES = [
-  { code: 'sumur_warga', label: 'Sumur Warga Kering' },
-  { code: 'mata_air', label: 'Mata Air / Sumber Air' },
-  { code: 'lahan_pertanian', label: 'Lahan Terdampak (Partisipatif)' },
-  { code: 'usulan_penanganan', label: 'Usulan Penanganan (Partisipatif)' },
+const SEVERITIES: readonly DroughtSeverity[] = ['normal', 'waspada', 'siaga', 'awas']
+
+const REPORT_TYPES: {
+  code: string
+  label: string
+  mode: 'report' | 'participatory'
+  jenisKondisi?: JenisKondisi
+  partKode?: string
+}[] = [
+  { code: 'air_sumur_berkurang', label: 'Sumur Mulai Surut', mode: 'report', jenisKondisi: 'air_sumur_berkurang' },
+  { code: 'air_sumur_habis', label: 'Sumur Kering / Habis', mode: 'report', jenisKondisi: 'air_sumur_habis' },
+  { code: 'butuh_air_bersih', label: 'Butuh Air Bersih', mode: 'report', jenisKondisi: 'butuh_air_bersih' },
+  { code: 'sumber_air_baru', label: 'Titik Sumber Air Baru (Partisipatif)', mode: 'participatory', partKode: 'sumber_air_baru' },
+  { code: 'usulan_penanganan', label: 'Usulan Titik Tandon (Partisipatif)', mode: 'participatory', partKode: 'usulan_penanganan' },
 ]
 
 export default function ReportScreen() {
-  const [title, setTitle] = useState('')
   const [notes, setNotes] = useState('')
-  const [category, setCategory] = useState(CATEGORIES[0].code)
-  const [severity, setSeverity] = useState<(typeof SEVERITIES)[number]>('siaga')
+  const [selectedCode, setSelectedCode] = useState(REPORT_TYPES[0]!.code)
+  const [severity, setSeverity] = useState<DroughtSeverity>('siaga')
   const [coords, setCoords] = useState<{ lat: number; lng: number; accuracy: number | null } | null>(
     null
   )
   const [photoUri, setPhotoUri] = useState<string | null>(null)
-  // Satu clientId per draf: kirim ulang setelah sinyal putus tidak membuat laporan ganda
   const [clientId, setClientId] = useState(generateUuidV4)
   const [status, setStatus] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [myReports, setMyReports] = useState<MyReportItem[]>([])
+
+  const loadMyReports = useCallback(() => {
+    mobileApi
+      .getMyReports()
+      .then((res) => setMyReports(res.items))
+      .catch(() => undefined)
+  }, [])
+
+  useEffect(() => {
+    loadMyReports()
+  }, [loadMyReports])
 
   const handleGetGps = async () => {
     setError(null)
@@ -68,40 +92,46 @@ export default function ReportScreen() {
   const handleSubmit = async () => {
     setError(null)
     setStatus(null)
-    if (!title.trim()) {
-      setError('Judul laporan wajib diisi.')
+    if (!notes.trim()) {
+      setError('Keterangan kondisi wajib diisi.')
       return
     }
     if (!coords) {
       setError('Ambil koordinat GPS terlebih dahulu.')
       return
     }
+    const chosen = REPORT_TYPES.find((t) => t.code === selectedCode) ?? REPORT_TYPES[0]!
     setBusy(true)
     try {
-      const photoKey = photoUri ? await mobileApi.uploadPhoto(photoUri) : undefined
-      await mobileApi.syncObservation({
-        clientId,
-        category,
-        severity,
-        title: title.trim(),
-        notes: notes.trim(),
-        lng: coords.lng,
-        lat: coords.lat,
-        observedAt: new Date().toISOString(),
-        properties: { gps_accuracy_m: coords.accuracy },
-        photoKey,
-      })
-      setTitle('')
+      if (chosen.mode === 'participatory' && chosen.partKode) {
+        await mobileApi.createParticipatoryPoint({
+          clientId,
+          categoryKode: chosen.partKode,
+          keterangan: notes.trim(),
+          dampak: severity === 'awas' || severity === 'siaga' ? 'tinggi' : severity === 'waspada' ? 'sedang' : 'rendah',
+          lng: coords.lng,
+          lat: coords.lat,
+        })
+      } else {
+        const photoKey = photoUri ? await mobileApi.uploadPhoto(photoUri) : undefined
+        await mobileApi.syncReport({
+          clientId,
+          jenisKondisi: chosen.jenisKondisi ?? 'lainnya',
+          severity,
+          keterangan: notes.trim(),
+          lng: coords.lng,
+          lat: coords.lat,
+          observedAt: new Date().toISOString(),
+          photoKeys: photoKey ? [photoKey] : undefined,
+        })
+      }
       setNotes('')
       setPhotoUri(null)
       setClientId(generateUuidV4())
-      setStatus('Laporan berhasil dikirim ke database desa.')
+      setStatus('Laporan terkirim ke database desa dan menunggu verifikasi Admin.')
+      loadMyReports()
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Gagal mengirim laporan.'
-      )
+      setError(err instanceof Error ? err.message : 'Gagal mengirim laporan.')
     } finally {
       setBusy(false)
     }
@@ -111,13 +141,13 @@ export default function ReportScreen() {
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Text style={styles.label}>Jenis Laporan / Titik Partisipatif</Text>
       <View style={styles.pillRow}>
-        {CATEGORIES.map((c) => (
+        {REPORT_TYPES.map((c) => (
           <Pressable
             key={c.code}
-            style={[styles.pill, category === c.code && styles.pillActive]}
-            onPress={() => setCategory(c.code)}
+            style={[styles.pill, selectedCode === c.code && styles.pillActive]}
+            onPress={() => setSelectedCode(c.code)}
           >
-            <Text style={[styles.pillText, category === c.code && styles.pillTextActive]}>
+            <Text style={[styles.pillText, selectedCode === c.code && styles.pillTextActive]}>
               {c.label}
             </Text>
           </Pressable>
@@ -145,19 +175,11 @@ export default function ReportScreen() {
         ))}
       </View>
 
-      <Text style={styles.label}>Judul Laporan</Text>
-      <TextInput
-        style={styles.input}
-        placeholder="Contoh: Sumur gali RT 02 mulai mengering"
-        value={title}
-        onChangeText={setTitle}
-      />
-
-      <Text style={styles.label}>Keterangan Lapangan</Text>
+      <Text style={styles.label}>Keterangan Kondisi & Lokasi</Text>
       <TextInput
         style={[styles.input, styles.textArea]}
         multiline
-        placeholder="Jumlah KK terdampak, kondisi air, atau usulan penanganan..."
+        placeholder="Jelaskan kondisi sumur/air, RT/Dusun, atau jumlah KK terdampak..."
         value={notes}
         onChangeText={setNotes}
       />
@@ -185,6 +207,24 @@ export default function ReportScreen() {
       <Pressable style={styles.submitBtn} disabled={busy} onPress={handleSubmit}>
         <Text style={styles.submitText}>{busy ? 'Mengirim...' : 'Kirim ke Database Desa'}</Text>
       </Pressable>
+
+      <Text style={[styles.label, { marginTop: 18 }]}>Status Laporan Saya ({myReports.length})</Text>
+      {myReports.length === 0 ? (
+        <Text style={styles.metaLine}>Belum ada riwayat laporan dari akun ini.</Text>
+      ) : (
+        myReports.map((r) => (
+          <View key={r.id} style={styles.historyCard}>
+            <View style={styles.historyTop}>
+              <Text style={styles.historyTitle}>{r.jenisKondisi.replace(/_/g, ' ')}</Text>
+              <Text style={styles.historyStatus}>{r.status}</Text>
+            </View>
+            {r.keterangan ? <Text style={styles.metaLine}>{r.keterangan}</Text> : null}
+            {r.catatanStatus ? (
+              <Text style={styles.metaLine}>Catatan Admin: {r.catatanStatus}</Text>
+            ) : null}
+          </View>
+        ))
+      )}
     </ScrollView>
   )
 }
@@ -214,7 +254,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     fontSize: 14,
   },
-  textArea: { minHeight: 84, textAlignVertical: 'top' },
+  textArea: { minHeight: 88, textAlignVertical: 'top' },
   rowBtns: { flexDirection: 'row', gap: 10, marginTop: 4 },
   secondaryBtn: {
     flex: 1,
@@ -238,4 +278,15 @@ const styles = StyleSheet.create({
   submitText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
   errorText: { color: '#B91C1C', fontSize: 13 },
   okText: { color: '#15803D', fontSize: 13, fontWeight: '600' },
+  historyCard: {
+    backgroundColor: tokens.brand.surface,
+    borderWidth: 1,
+    borderColor: tokens.brand.border,
+    borderRadius: 6,
+    padding: 10,
+    gap: 4,
+  },
+  historyTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  historyTitle: { fontSize: 13, fontWeight: '700', color: tokens.brand.textPrimary },
+  historyStatus: { fontSize: 11.5, fontWeight: '700', color: tokens.brand.primary },
 })

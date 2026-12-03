@@ -29,7 +29,10 @@ export default function MapScreen() {
   const cameraRef = useRef<Mapbox.Camera>(null)
   const [mapConfig, setMapConfig] = useState<MapConfig | null>(null)
   const [layers, setLayers] = useState<SpatialLayer[]>([])
-  const [visibleMap, setVisibleMap] = useState<Record<string, boolean>>({ observations: true })
+  const [visibleMap, setVisibleMap] = useState<Record<string, boolean>>({
+    laporan: true,
+    'sumber-air': true,
+  })
   const [is3D, setIs3D] = useState(true)
   const [basemapIndex, setBasemapIndex] = useState(0)
   const [showPanel, setShowPanel] = useState(false)
@@ -51,7 +54,7 @@ export default function MapScreen() {
         setMapConfig(cfg)
         setLayers(layerRes.items)
         setIs3D(cfg.terrain.enabled)
-        const nextVis: Record<string, boolean> = { observations: true }
+        const nextVis: Record<string, boolean> = { laporan: true, 'sumber-air': true }
         for (const l of layerRes.items) nextVis[l.slug] = true
         setVisibleMap(nextVis)
       })
@@ -311,17 +314,37 @@ const activeBasemap = mapConfig.basemaps[basemapIndex] ?? mapConfig.basemaps[0]
         })}
 
         <Mapbox.VectorSource
-          id="src-observations"
-          tileUrlTemplates={[`${API_BASE}/api/v1/tiles/observations/{z}/{x}/{y}.mvt`]}
+          id="src-sumber-air"
+          tileUrlTemplates={[`${API_BASE}/api/v1/tiles/sumber-air/{z}/{x}/{y}.mvt`]}
           minZoomLevel={0}
-          maxZoomLevel={14}
-          onPress={(e) => handleFeaturePress('Titik Observasi & Laporan', e)}
+          maxZoomLevel={16}
+          onPress={(e) => handleFeaturePress('Sumber Air Desa', e)}
         >
           <Mapbox.CircleLayer
-            id="lyr-observations-pt"
-            sourceLayerID="observations"
+            id="lyr-sumber-air-pt"
+            sourceLayerID="sumber-air"
             style={{
-              visibility: visibleMap.observations ? 'visible' : 'none',
+              visibility: visibleMap['sumber-air'] ? 'visible' : 'none',
+              circleRadius: 7.5,
+              circleStrokeColor: '#FFFFFF',
+              circleStrokeWidth: 2,
+              circleColor: tokens.waterCondition.baik,
+            }}
+          />
+        </Mapbox.VectorSource>
+
+        <Mapbox.VectorSource
+          id="src-laporan"
+          tileUrlTemplates={[`${API_BASE}/api/v1/tiles/laporan/{z}/{x}/{y}.mvt`]}
+          minZoomLevel={0}
+          maxZoomLevel={16}
+          onPress={(e) => handleFeaturePress('Laporan Kekeringan Warga', e)}
+        >
+          <Mapbox.CircleLayer
+            id="lyr-laporan-pt"
+            sourceLayerID="laporan"
+            style={{
+              visibility: visibleMap.laporan ? 'visible' : 'none',
               circleRadius: 7,
               circleStrokeColor: '#FFFFFF',
               circleStrokeWidth: 1.5,
@@ -375,7 +398,11 @@ const activeBasemap = mapConfig.basemaps[basemapIndex] ?? mapConfig.basemaps[0]
         {showPanel && (
           <View style={styles.layerSheet}>
             <Text style={styles.sheetTitle}>Multi-Layer Overlay</Text>
-            {[...layers, { slug: 'observations', name: 'Titik Observasi & Laporan' }].map((l) => {
+            {[
+              ...layers,
+              { slug: 'sumber-air', name: 'Titik Sumber Air Desa' },
+              { slug: 'laporan', name: 'Laporan Kekeringan Warga' },
+            ].map((l) => {
               const on = Boolean(visibleMap[l.slug])
               return (
                 <Pressable
