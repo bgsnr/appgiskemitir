@@ -317,7 +317,7 @@ const activeBasemap = mapConfig.basemaps[basemapIndex] ?? mapConfig.basemaps[0]
           id="src-sumber-air"
           tileUrlTemplates={[`${API_BASE}/api/v1/tiles/sumber-air/{z}/{x}/{y}.mvt`]}
           minZoomLevel={0}
-          maxZoomLevel={16}
+          maxZoomLevel={14}
           onPress={(e) => handleFeaturePress('Sumber Air Desa', e)}
         >
           <Mapbox.CircleLayer
@@ -337,7 +337,7 @@ const activeBasemap = mapConfig.basemaps[basemapIndex] ?? mapConfig.basemaps[0]
           id="src-laporan"
           tileUrlTemplates={[`${API_BASE}/api/v1/tiles/laporan/{z}/{x}/{y}.mvt`]}
           minZoomLevel={0}
-          maxZoomLevel={16}
+          maxZoomLevel={14}
           onPress={(e) => handleFeaturePress('Laporan Kekeringan Warga', e)}
         >
           <Mapbox.CircleLayer
