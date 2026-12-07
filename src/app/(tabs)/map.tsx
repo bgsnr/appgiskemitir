@@ -55,7 +55,10 @@ export default function MapScreen() {
         setLayers(layerRes.items)
         setIs3D(cfg.terrain.enabled)
         const nextVis: Record<string, boolean> = { laporan: true, 'sumber-air': true }
-        for (const l of layerRes.items) nextVis[l.slug] = true
+        for (const l of layerRes.items) {
+          nextVis[l.slug] =
+            l.slug === 'batas-dusun-kemitir' || l.slug === 'titik-kontrol-geodesi'
+        }
         setVisibleMap(nextVis)
       })
       .catch(() => {
@@ -264,51 +267,99 @@ const activeBasemap = mapConfig.basemaps[basemapIndex] ?? mapConfig.basemaps[0]
         {vectorLayers.map((l) => {
           if (!l.tileUrlTemplate) return null
           const visibility = visibleMap[l.slug] ? 'visible' : 'none'
+          const isPointLayer = l.geometryType === 'Point'
+          const isCapacity = /kapasitas/i.test(l.slug)
           return (
             <Mapbox.VectorSource
               key={l.slug}
               id={`src-${l.slug}`}
               tileUrlTemplates={[resolveTileUrl(l.tileUrlTemplate)]}
               minZoomLevel={l.minZoom || 0}
-              maxZoomLevel={Math.min(l.maxZoom || 14, 15)}
+              maxZoomLevel={Math.min(l.maxZoom || 14, 14)}
               onPress={(e) => handleFeaturePress(l.name, e)}
             >
-              <Mapbox.FillLayer
-                id={`lyr-${l.slug}-fill`}
-                sourceLayerID={l.slug}
-                style={{
-                  visibility,
-                  fillOpacity: l.defaultOpacity || 0.45,
-                  fillColor: [
-                    'match',
-                    ['coalesce', ['get', 'status_kekeringan'], ['get', 'kelas'], ''],
-                    'awas',
-                    tokens.droughtSeverity.awas,
-                    'tinggi',
-                    tokens.hazardClass.tinggi,
-                    'siaga',
-                    tokens.droughtSeverity.siaga,
-                    'sedang',
-                    tokens.hazardClass.sedang,
-                    'waspada',
-                    tokens.droughtSeverity.waspada,
-                    'rendah',
-                    tokens.hazardClass.rendah,
-                    'normal',
-                    tokens.droughtSeverity.normal,
-                    tokens.brand.primary,
-                  ],
-                }}
-              />
-              <Mapbox.LineLayer
-                id={`lyr-${l.slug}-line`}
-                sourceLayerID={l.slug}
-                style={{
-                  visibility,
-                  lineColor: '#0F172A',
-                  lineWidth: 1.5,
-                }}
-              />
+              {isPointLayer ? (
+                <Mapbox.CircleLayer
+                  id={`lyr-${l.slug}-pt`}
+                  sourceLayerID={l.slug}
+                  style={{
+                    visibility,
+                    circleRadius: 6.5,
+                    circleStrokeWidth: 2,
+                    circleStrokeColor: '#FFFFFF',
+                    circleColor:
+                      l.slug === 'titik-kontrol-geodesi'
+                        ? ['match', ['get', 'type'], 'GCP', '#6366F1', '#0F766E']
+                        : tokens.brand.primary,
+                  }}
+                />
+              ) : (
+                <>
+                  <Mapbox.FillLayer
+                    id={`lyr-${l.slug}-fill`}
+                    sourceLayerID={l.slug}
+                    style={{
+                      visibility,
+                      fillOpacity: l.slug === 'batas-rt-rw-kemitir' ? 0.14 : l.defaultOpacity || 0.45,
+                      fillColor: isCapacity
+                        ? [
+                            'match',
+                            [
+                              'downcase',
+                              ['to-string', ['coalesce', ['get', 'kelas'], ['get', 'Kelas'], '']],
+                            ],
+                            'tinggi',
+                            '#0D9488',
+                            'sedang',
+                            tokens.hazardClass.sedang,
+                            'rendah',
+                            tokens.hazardClass.tinggi,
+                            '#64748B',
+                          ]
+                        : [
+                            'match',
+                            [
+                              'downcase',
+                              [
+                                'to-string',
+                                [
+                                  'coalesce',
+                                  ['get', 'status_kekeringan'],
+                                  ['get', 'kelas'],
+                                  ['get', 'Kelas'],
+                                  '',
+                                ],
+                              ],
+                            ],
+                            'awas',
+                            tokens.droughtSeverity.awas,
+                            'tinggi',
+                            tokens.hazardClass.tinggi,
+                            'siaga',
+                            tokens.droughtSeverity.siaga,
+                            'sedang',
+                            tokens.hazardClass.sedang,
+                            'waspada',
+                            tokens.droughtSeverity.waspada,
+                            'rendah',
+                            tokens.hazardClass.rendah,
+                            'normal',
+                            tokens.droughtSeverity.normal,
+                            tokens.brand.primary,
+                          ],
+                    }}
+                  />
+                  <Mapbox.LineLayer
+                    id={`lyr-${l.slug}-line`}
+                    sourceLayerID={l.slug}
+                    style={{
+                      visibility,
+                      lineColor: '#0F172A',
+                      lineWidth: 1.5,
+                    }}
+                  />
+                </>
+              )}
             </Mapbox.VectorSource>
           )
         })}
