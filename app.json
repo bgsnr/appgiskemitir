@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "id.kemitir.tangguh",
+      "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#1A522B",
         "foregroundImage": "./assets/images/android-icon-foreground.png"
