@@ -8,9 +8,20 @@ import {
   API_BASE,
   MAPBOX_TOKEN,
   mobileApi,
+  type BasemapId,
   type MapConfig,
   type SpatialLayer,
 } from '../../lib/api'
+
+/** Style Mapbox untuk tiap jenis basemap dari /map-config (web memetakan id yang sama ke Esri/Carto). */
+const MAPBOX_STYLES: Record<BasemapId, string> = {
+  'satellite-streets': 'mapbox://styles/mapbox/satellite-streets-v12',
+  outdoors: 'mapbox://styles/mapbox/outdoors-v12',
+  streets: 'mapbox://styles/mapbox/streets-v12',
+}
+
+/** DEM terrain 3D app; backend hanya mengatur nyala/mati & skala (web memakai AWS Terrarium). */
+const MAPBOX_TERRAIN_DEM = 'mapbox://mapbox.mapbox-terrain-dem-v1'
 
 const HAS_VALID_TOKEN = Boolean(
   MAPBOX_TOKEN && MAPBOX_TOKEN.startsWith('pk.') && !MAPBOX_TOKEN.includes('ganti_dengan')
@@ -33,6 +44,7 @@ export default function MapScreen() {
     laporan: true,
     'sumber-air': true,
   })
+  const [showDetail, setShowDetail] = useState(false)
   const [is3D, setIs3D] = useState(true)
   const [basemapIndex, setBasemapIndex] = useState(0)
   const [showPanel, setShowPanel] = useState(false)
@@ -52,12 +64,12 @@ export default function MapScreen() {
       .then(([cfg, layerRes]) => {
         if (!active) return
         setMapConfig(cfg)
+        setBasemapIndex(Math.max(0, cfg.basemaps.findIndex((b) => b.isDefault)))
         setLayers(layerRes.items)
         setIs3D(cfg.terrain.enabled)
         const nextVis: Record<string, boolean> = { laporan: true, 'sumber-air': true }
         for (const l of layerRes.items) {
-          nextVis[l.slug] =
-            l.slug === 'batas-dusun-kemitir' || l.slug === 'titik-kontrol-geodesi'
+          nextVis[l.slug] = l.slug === 'batas-desa-kemitir' || l.slug === 'batas-dusun-kemitir'
         }
         setVisibleMap(nextVis)
       })
@@ -65,35 +77,11 @@ export default function MapScreen() {
         if (!active) return
         setMapConfig({
           camera: { center: [110.281, -7.225], zoom: 14, pitch: 45, bearing: 0 },
-          terrain: {
-            enabled: true,
-            mode: 'external_dem',
-            type: 'raster-dem',
-            url: 'mapbox://mapbox.mapbox-terrain-dem-v1',
-            encoding: 'mapbox',
-            tileSize: 512,
-            exaggeration: 1.4,
-          },
-          orthophoto: { enabled: false, pmtilesUrl: null, opacity: 1 },
+          terrain: { enabled: true, mode: 'external_dem', exaggeration: 1.4 },
           basemaps: [
-            {
-              id: 'satellite-streets',
-              name: 'Satelit & Jalan',
-              styleUrl: 'mapbox://styles/mapbox/satellite-streets-v12',
-              isDefault: true,
-            },
-            {
-              id: 'outdoors',
-              name: 'Topografi',
-              styleUrl: 'mapbox://styles/mapbox/outdoors-v12',
-              isDefault: false,
-            },
-            {
-              id: 'streets',
-              name: 'Jalan',
-              styleUrl: 'mapbox://styles/mapbox/streets-v12',
-              isDefault: false,
-            },
+            { id: 'satellite-streets', name: 'Satelit & Nama Desa', isDefault: true },
+            { id: 'outdoors', name: 'Lereng & Topografi', isDefault: false },
+            { id: 'streets', name: 'Peta Jalan Desa', isDefault: false },
           ],
           overlayPresets: [],
         })
@@ -127,21 +115,11 @@ export default function MapScreen() {
   }
 
 const activeBasemap = mapConfig.basemaps[basemapIndex] ?? mapConfig.basemaps[0]
+  // id tak dikenal (backend lama) jatuh ke satelit, bukan crash di .includes di bawah
   const activeStyleUrl =
-    activeBasemap?.styleUrl || 'mapbox://styles/mapbox/satellite-streets-v12'
+    MAPBOX_STYLES[activeBasemap?.id ?? 'satellite-streets'] ?? MAPBOX_STYLES['satellite-streets']
   const resolveTileUrl = (tpl: string) =>
     tpl.startsWith('http://') || tpl.startsWith('https://') ? tpl : `${API_BASE}${tpl}`
-  const isLocalDtm =
-    mapConfig.terrain.mode === 'pmtiles_dtm' && Boolean(mapConfig.terrain.tileUrlTemplate)
-  const demUrl = isLocalDtm ? mapConfig.terrain.tileUrlTemplate : mapConfig.terrain.url
-  const isDemTemplate = Boolean(demUrl && demUrl.includes('{z}'))
-  const rasterLayers = layers.filter(
-    (l) => l.layerType === 'raster_pmtiles' && Boolean(l.rasterTileUrlTemplate)
-  )
-  const vectorLayers = layers.filter(
-    (l) => l.layerType !== 'raster_pmtiles' && Boolean(l.tileUrlTemplate)
-  )
-  const hasOrthoInLayers = rasterLayers.some((l) => l.slug.includes('orthofoto'))
 
   const handleToggle3D = () => {
     const next = !is3D
@@ -151,6 +129,30 @@ const activeBasemap = mapConfig.basemaps[basemapIndex] ?? mapConfig.basemaps[0]
       animationDuration: 400,
       animationMode: 'easeTo',
     })
+  }
+
+  // Komponen rumus risiko selain hasil akhirnya dilipat ke "Detail analisis" agar daftar ringkas
+  const isAnalysisDetail = (l: SpatialLayer) =>
+    Boolean(l.analysisRole) && l.analysisRole !== 'risiko'
+  const mainLayers = layers.filter((l) => !isAnalysisDetail(l))
+  const detailLayers = layers.filter(isAnalysisDetail)
+
+  const renderLayerRow = (l: { slug: string; name: string }) => {
+    const on = Boolean(visibleMap[l.slug])
+    return (
+      <Pressable
+        key={l.slug}
+        style={styles.layerRow}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: on }}
+        onPress={() => {
+          setVisibleMap((prev) => ({ ...prev, [l.slug]: !on }))
+        }}
+      >
+        <View style={[styles.checkBox, on && styles.checkBoxOn]} />
+        <Text style={styles.layerName}>{l.name}</Text>
+      </Pressable>
+    )
   }
 
   const handleFeaturePress = (
@@ -195,13 +197,12 @@ const activeBasemap = mapConfig.basemaps[basemapIndex] ?? mapConfig.basemaps[0]
           />
         )}
 
-        {is3D && mapConfig.terrain.enabled && demUrl && (
+        {is3D && mapConfig.terrain.enabled && (
           <Mapbox.RasterDemSource
             id="kemitir-dem"
-            url={isDemTemplate ? undefined : demUrl}
-            tileUrlTemplates={isDemTemplate ? [resolveTileUrl(demUrl)] : undefined}
-            tileSize={isLocalDtm ? 256 : mapConfig.terrain.tileSize || 512}
-            maxZoomLevel={isLocalDtm ? 15 : 14}
+            url={MAPBOX_TERRAIN_DEM}
+            tileSize={512}
+            maxZoomLevel={14}
           >
             <Mapbox.Terrain
               sourceID="kemitir-dem"
@@ -224,51 +225,20 @@ const activeBasemap = mapConfig.basemaps[basemapIndex] ?? mapConfig.basemaps[0]
           </Mapbox.RasterSource>
         )}
 
-        {/* Layer Raster Geodesi Opsi B (Orthofoto RGB, Hillshade) di bawah layer vektor */}
-        {!hasOrthoInLayers &&
-          mapConfig.orthophoto.enabled &&
-          mapConfig.orthophoto.tileUrlTemplate && (
-            <Mapbox.RasterSource
-              id="src-raster-orthophoto"
-              tileUrlTemplates={[resolveTileUrl(mapConfig.orthophoto.tileUrlTemplate)]}
-              minZoomLevel={12}
-              maxZoomLevel={18}
-              tileSize={256}
-            >
-              <Mapbox.RasterLayer
-                id="lyr-raster-orthophoto"
-                style={{ rasterOpacity: mapConfig.orthophoto.opacity ?? 1 }}
-              />
-            </Mapbox.RasterSource>
-          )}
-
-        {rasterLayers.map((l) => {
-          const visibility = visibleMap[l.slug] ? 'visible' : 'none'
-          return (
-            <Mapbox.RasterSource
-              key={l.slug}
-              id={`src-raster-${l.slug}`}
-              tileUrlTemplates={[resolveTileUrl(l.rasterTileUrlTemplate!)]}
-              minZoomLevel={l.minZoom || 12}
-              maxZoomLevel={l.maxZoom || 18}
-              tileSize={256}
-            >
-              <Mapbox.RasterLayer
-                id={`lyr-raster-${l.slug}`}
-                style={{
-                  visibility,
-                  rasterOpacity: l.defaultOpacity || 0.9,
-                }}
-              />
-            </Mapbox.RasterSource>
-          )
-        })}
-
-        {vectorLayers.map((l) => {
-          if (!l.tileUrlTemplate) return null
+        {layers.map((l) => {
           const visibility = visibleMap[l.slug] ? 'visible' : 'none'
           const isPointLayer = l.geometryType === 'Point'
           const isCapacity = /kapasitas/i.test(l.slug)
+          // Batas wilayah (styleConfig.outlineOnly): garis + isian tipis opsional per labelProp
+          const style = l.styleConfig ?? {}
+          const isOutlineOnly = style.outlineOnly === true
+          const dash = style.strokeDasharray
+          const fillPairs =
+            typeof style.labelProp === 'string' && typeof style.fillColors === 'object'
+              ? Object.entries((style.fillColors ?? {}) as Record<string, unknown>).filter(
+                  (e): e is [string, string] => typeof e[1] === 'string'
+                )
+              : []
           return (
             <Mapbox.VectorSource
               key={l.slug}
@@ -287,12 +257,41 @@ const activeBasemap = mapConfig.basemaps[basemapIndex] ?? mapConfig.basemaps[0]
                     circleRadius: 6.5,
                     circleStrokeWidth: 2,
                     circleStrokeColor: '#FFFFFF',
-                    circleColor:
-                      l.slug === 'titik-kontrol-geodesi'
-                        ? ['match', ['get', 'type'], 'GCP', '#6366F1', '#0F766E']
-                        : tokens.brand.primary,
+                    circleColor: tokens.brand.primary,
                   }}
                 />
+              ) : isOutlineOnly ? (
+                <>
+                  {fillPairs.length > 0 && (
+                    <Mapbox.FillLayer
+                      id={`lyr-${l.slug}-fill`}
+                      sourceLayerID={l.slug}
+                      style={{
+                        visibility,
+                        fillOpacity: 0.4,
+                        fillColor: [
+                          'match',
+                          ['get', style.labelProp as string],
+                          ...fillPairs.flat(),
+                          'rgba(0,0,0,0)',
+                        ],
+                      }}
+                    />
+                  )}
+                  <Mapbox.LineLayer
+                    id={`lyr-${l.slug}-line`}
+                    sourceLayerID={l.slug}
+                    style={{
+                      visibility,
+                      lineColor:
+                        typeof style.strokeColor === 'string' ? style.strokeColor : '#0F172A',
+                      lineWidth: typeof style.strokeWidth === 'number' ? style.strokeWidth : 2,
+                      ...(Array.isArray(dash) && dash.every((n) => typeof n === 'number')
+                        ? { lineDasharray: dash as number[] }
+                        : {}),
+                    }}
+                  />
+                </>
               ) : (
                 <>
                   <Mapbox.FillLayer
@@ -300,7 +299,7 @@ const activeBasemap = mapConfig.basemaps[basemapIndex] ?? mapConfig.basemaps[0]
                     sourceLayerID={l.slug}
                     style={{
                       visibility,
-                      fillOpacity: l.slug === 'batas-rt-rw-kemitir' ? 0.14 : l.defaultOpacity || 0.45,
+                      fillOpacity: l.defaultOpacity || 0.45,
                       fillColor: isCapacity
                         ? [
                             'match',
@@ -450,24 +449,25 @@ const activeBasemap = mapConfig.basemaps[basemapIndex] ?? mapConfig.basemaps[0]
           <View style={styles.layerSheet}>
             <Text style={styles.sheetTitle}>Multi-Layer Overlay</Text>
             {[
-              ...layers,
+              ...mainLayers,
               { slug: 'sumber-air', name: 'Titik Sumber Air Desa' },
               { slug: 'laporan', name: 'Laporan Kekeringan Warga' },
-            ].map((l) => {
-              const on = Boolean(visibleMap[l.slug])
-              return (
+            ].map(renderLayerRow)}
+            {detailLayers.length > 0 && (
+              <>
                 <Pressable
-                  key={l.slug}
                   style={styles.layerRow}
-                  onPress={() => {
-                    setVisibleMap((prev) => ({ ...prev, [l.slug]: !on }))
-                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showDetail }}
+                  onPress={() => setShowDetail((v) => !v)}
                 >
-                  <View style={[styles.checkBox, on && styles.checkBoxOn]} />
-                  <Text style={styles.layerName}>{l.name}</Text>
+                  <Text style={styles.detailToggle}>
+                    {showDetail ? '▾' : '▸'} Detail analisis risiko ({detailLayers.length})
+                  </Text>
                 </Pressable>
-              )
-            })}
+                {showDetail && detailLayers.map(renderLayerRow)}
+              </>
+            )}
           </View>
         )}
       </SafeAreaView>
@@ -530,6 +530,7 @@ const styles = StyleSheet.create({
   },
   checkBoxOn: { backgroundColor: tokens.brand.primary, borderColor: tokens.brand.primary },
   layerName: { fontSize: 13, color: tokens.brand.textPrimary, flex: 1 },
+  detailToggle: { fontSize: 12.5, fontWeight: '600', color: tokens.brand.textSecondary },
   inspectCard: {
     position: 'absolute',
     left: 12,

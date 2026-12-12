@@ -15,28 +15,20 @@ export interface ApiEnvelope<T> {
   error?: { code: string; message: string }
 }
 
+/** Jenis basemap dari /map-config; style Mapbox-nya dipetakan di MAPBOX_STYLES (layar peta). */
+export type BasemapId = 'satellite-streets' | 'outdoors' | 'streets'
+
 export interface MapConfig {
   camera: { center: [number, number]; zoom: number; pitch: number; bearing: number }
+  /** Hanya nyala/mati & skala; sumber DEM app tetap MAPBOX_TERRAIN_DEM (layar peta). */
   terrain: {
     enabled: boolean
-    mode: 'external_dem' | 'pmtiles_dtm' | 'off'
-    type: 'raster-dem'
-    url: string | null
-    tileUrlTemplate?: string | null
-    encoding: 'terrarium' | 'mapbox'
-    tileSize: number
+    mode: 'external_dem' | 'off'
     exaggeration: number
   }
-  orthophoto: {
-    enabled: boolean
-    pmtilesUrl: string | null
-    tileUrlTemplate?: string | null
-    opacity: number
-  }
   basemaps: {
-    id: string
+    id: BasemapId
     name: string
-    styleUrl?: string
     isDefault: boolean
   }[]
   overlayPresets: {
@@ -52,15 +44,15 @@ export interface SpatialLayer {
   slug: string
   name: string
   groupCode?: string | null
-  layerType: 'vector_mvt' | 'raster_pmtiles'
-  geometryType: 'Point' | 'LineString' | 'Polygon' | 'MultiPolygon' | 'Geometry' | 'Raster'
-  tileUrlTemplate: string | null
-  rasterTileUrlTemplate?: string | null
+  geometryType: 'Point' | 'LineString' | 'Polygon' | 'MultiPolygon' | 'Geometry'
+  tileUrlTemplate: string
   minZoom: number
   maxZoom: number
   bbox?: [number, number, number, number]
   defaultOpacity: number
   styleConfig: Record<string, unknown>
+  /** Komponen rumus risiko; selain 'risiko' ditaruh di bagian "Detail analisis". */
+  analysisRole?: 'ancaman' | 'keterpaparan' | 'kerentanan' | 'kapasitas' | 'risiko' | null
 }
 
 export type DroughtSeverity = 'normal' | 'waspada' | 'siaga' | 'awas'
