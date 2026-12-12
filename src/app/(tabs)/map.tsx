@@ -13,7 +13,7 @@ import {
   type SpatialLayer,
 } from '../../lib/api'
 
-/** Style Mapbox untuk tiap jenis basemap dari /map-config (web memetakan id yang sama ke Esri/Carto). */
+/** Style Mapbox untuk tiap jenis basemap dari /map-config (web memetakan id yang sama ke Esri). */
 const MAPBOX_STYLES: Record<BasemapId, string> = {
   'satellite-streets': 'mapbox://styles/mapbox/satellite-streets-v12',
   outdoors: 'mapbox://styles/mapbox/outdoors-v12',
