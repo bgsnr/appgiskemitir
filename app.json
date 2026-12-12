@@ -13,7 +13,7 @@
     "android": {
       "package": "id.kemitir.tangguh",
       "adaptiveIcon": {
-        "backgroundColor": "#055D2F",
+        "backgroundColor": "#1A522B",
         "foregroundImage": "./assets/images/android-icon-foreground.png"
       },
       "permissions": [
@@ -33,7 +33,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#055D2F",
+          "backgroundColor": "#FBF7EE",
           "image": "./assets/images/logo-kknt.png",
           "imageWidth": 160
         }
