@@ -16,7 +16,7 @@ export interface ApiEnvelope<T> {
 }
 
 /** Jenis basemap dari /map-config; style Mapbox-nya dipetakan di MAPBOX_STYLES (layar peta). */
-export type BasemapId = 'satellite-streets' | 'outdoors' | 'streets'
+export type BasemapId = 'satellite-streets' | 'outdoors'
 
 export interface MapConfig {
   camera: { center: [number, number]; zoom: number; pitch: number; bearing: number }

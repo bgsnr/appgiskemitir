@@ -17,7 +17,6 @@ import {
 const MAPBOX_STYLES: Record<BasemapId, string> = {
   'satellite-streets': 'mapbox://styles/mapbox/satellite-streets-v12',
   outdoors: 'mapbox://styles/mapbox/outdoors-v12',
-  streets: 'mapbox://styles/mapbox/streets-v12',
 }
 
 /** DEM terrain 3D app; backend hanya mengatur nyala/mati & skala (web memakai AWS Terrarium). */
@@ -81,7 +80,6 @@ export default function MapScreen() {
           basemaps: [
             { id: 'satellite-streets', name: 'Satelit & Nama Desa', isDefault: true },
             { id: 'outdoors', name: 'Lereng & Topografi', isDefault: false },
-            { id: 'streets', name: 'Peta Jalan Desa', isDefault: false },
           ],
           overlayPresets: [],
         })
