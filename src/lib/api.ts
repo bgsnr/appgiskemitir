@@ -158,6 +158,10 @@ const NO_REFRESH_PATHS = [
   '/api/v1/auth/logout',
 ]
 
+export async function hasRefreshToken(): Promise<boolean> {
+  return (await SecureStore.getItemAsync(REFRESH_TOKEN_KEY)) !== null
+}
+
 async function saveSession(session: MobileSession): Promise<AuthUser> {
   inMemoryAccessToken = session.accessToken
   await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, session.refreshToken)
@@ -229,16 +233,22 @@ export const mobileApi = {
   getSummary: () => apiRequest<DroughtSummary>('/api/v1/summaries/drought'),
   getWaterSources: () => apiRequest<{ items: WaterSourceItem[] }>('/api/v1/water-sources'),
   getMyReports: () => apiRequest<{ items: MyReportItem[] }>('/api/v1/reports/mine?limit=20'),
+  /**
+   * null = belum masuk atau sesi ditolak server. Melempar error bila server tidak terjangkau
+   * (tanpa sinyal / server mati), supaya app bisa tetap dibuka dalam mode offline.
+   */
   getMe: async (): Promise<AuthUser | null> => {
-    if (!inMemoryAccessToken) {
-      const refreshed = await tryRefreshTokens()
-      if (!refreshed) return null
+    if (!inMemoryAccessToken && !(await tryRefreshTokens())) {
+      // Token yang ditolak (401) sudah dihapus tryRefreshTokens; bila masih ada, server bermasalah
+      if (await hasRefreshToken()) throw new Error('Server desa tidak dapat dihubungi.')
+      return null
     }
     try {
       const res = await apiRequest<{ user: AuthUser }>('/api/v1/auth/me')
       return res.user
-    } catch {
-      return null
+    } catch (err) {
+      if (err instanceof ApiError && err.status < 500) return null
+      throw err
     }
   },
   loginWithGoogle: async (idToken: string): Promise<AuthUser> =>
@@ -294,6 +304,8 @@ export const mobileApi = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(storedRefresh ? { refreshToken: storedRefresh } : {}),
       })
+    } catch {
+      // Tanpa sinyal: keluar tetap berjalan di HP; token di server habis sendiri sesuai masa berlakunya
     } finally {
       inMemoryAccessToken = null
       await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY)
@@ -304,12 +316,17 @@ export const mobileApi = {
     jenisKondisi: JenisKondisi
     severity: DroughtSeverity
     keterangan: string
+    kkTerdampak?: number
     lng: number
     lat: number
     observedAt: string
+    akurasiGpsM?: number
     photoKeys?: string[]
   }) =>
-    apiRequest<{ syncedCount: number }>('/api/v1/reports/sync', {
+    apiRequest<{
+      syncedCount: number
+      rejected?: { clientId?: string; code: string; message: string }[]
+    }>('/api/v1/reports/sync', {
       method: 'POST',
       body: JSON.stringify({ items: [item] }),
     }),
@@ -349,7 +366,7 @@ export const mobileApi = {
       body: blob,
     })
     if (!res.ok) {
-      throw new Error(`Gagal mengunggah foto (HTTP ${res.status})`)
+      throw new ApiError(`Gagal mengunggah foto (HTTP ${res.status})`, undefined, res.status)
     }
     return target.key
   },

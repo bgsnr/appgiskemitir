@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native'
+import { Alert, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native'
 import tokens from '../design-tokens.json'
 import { ApiError, mobileApi, type AdminUnit, type AuthUser } from '../lib/api'
 import { pickGoogleAccount, type GoogleAccount } from '../lib/googleAuth'
+import { clearQueue, countQueued } from '../lib/reportQueue'
 
 type Feedback = { ok: boolean; text: string } | null
 
@@ -305,12 +306,27 @@ export function ProfileForm({
       return 'Profil tersimpan.'
     })
 
-  const handleLogout = () =>
+  const logout = () =>
     profile.run(async () => {
+      // Antrean & foto ikut dihapus: HP bisa dipakai bergantian, laporan tidak boleh tertinggal
+      await clearQueue()
       await mobileApi.logout()
       onUserChange(null)
       return null
     })
+
+  const handleLogout = async () => {
+    const pending = await countQueued(user.id)
+    if (pending === 0) return logout()
+    Alert.alert(
+      'Ada laporan belum terkirim',
+      `${pending} laporan belum terkirim akan dihapus dari HP bila Anda keluar sekarang.`,
+      [
+        { text: 'Batal', style: 'cancel' },
+        { text: 'Keluar & hapus', style: 'destructive', onPress: () => void logout() },
+      ]
+    )
+  }
 
   return (
     <>
