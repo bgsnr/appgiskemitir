@@ -1,28 +1,28 @@
 {
   "brand": {
     "appName": "Kemitir Tangguh Bencana",
-    "primary": "#055D2F",
-    "primaryDark": "#083A26",
-    "primaryLight": "#DDEDDC",
-    "secondary": "#C1B26E",
-    "secondaryLight": "#E9DFAE",
-    "surface": "#FDFCF6",
-    "background": "#FBF8EF",
-    "textPrimary": "#10271B",
-    "textSecondary": "#405648",
-    "border": "#D8D9C7"
+    "primary": "#1A522B",
+    "primaryDark": "#123A1F",
+    "primaryLight": "#E6ECD8",
+    "secondary": "#C24A12",
+    "secondaryLight": "#FBD3A7",
+    "surface": "#FFFDF8",
+    "background": "#FBF7EE",
+    "textPrimary": "#1B2A1E",
+    "textSecondary": "#55634F",
+    "border": "#E3DCCB"
   },
   "dark": {
-    "primary": "#5CD68D",
-    "primaryDark": "#0B2919",
-    "primaryLight": "#1B3B29",
-    "secondary": "#E5D58E",
-    "secondaryLight": "#E5D58E",
-    "surface": "#132119",
-    "background": "#0C1611",
-    "textPrimary": "#ECF4EE",
-    "textSecondary": "#A7BDB0",
-    "border": "#263D30"
+    "primary": "#A9BD72",
+    "primaryDark": "#486B33",
+    "primaryLight": "#2A3A24",
+    "secondary": "#F28A4E",
+    "secondaryLight": "#3A2416",
+    "surface": "#18231B",
+    "background": "#111A13",
+    "textPrimary": "#F3EEDF",
+    "textSecondary": "#B3B8A2",
+    "border": "#2C3A2E"
   },
   "droughtSeverity": {
     "normal": "#16A34A",
